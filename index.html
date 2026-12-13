@@ -208,7 +208,7 @@
   <script src="./accounts.js"></script>
   <script>
     // Update this single value for each release, following MAJOR.MINOR.PATCH.
-    const APP_VERSION = "0.8.0";
+    const APP_VERSION = "0.8.1";
     const HIGH_SCORE_KEY = "ninja-head-survival-high-score";
     const SAVED_RUN_KEY = "ninja-head-survival-run";
     const RUN_SAVE_VERSION = 1;
@@ -1988,18 +1988,36 @@
       savingRun = true;
       pauseMessage = "Saving run…";
       try {
-        const checkpoint = createCheckpoint();
         const user = accountUser;
         if (user) {
           if (accountProgressError) throw new Error(accountProgressError);
           if (!accountClient.connected) throw new Error("Connect to the internet to save to your account.");
           if (!accountProgress) throw new Error("Wait for your account to finish syncing.");
+        }
+
+        const saved = user ? currentCheckpoint() : loadGuestCheckpoint();
+        const savedRevision = saved?.revision;
+        const replacingOtherRun = saved && (resumedCheckpoint?.uid !== user?.uid || resumedCheckpoint?.revision !== savedRevision);
+        if (replacingOtherRun && !window.confirm("Replace your saved run with this one?")) {
+          pauseMessage = "";
+          return;
+        }
+
+        const checkpoint = createCheckpoint();
+        if (user) {
           const score = Math.max(killCount, displayedHighScore());
-          const progress = await accountClient.updateProgress(user.uid, current => ({
-            highScore: Math.max(current.highScore || 0, score), checkpoint
-          }));
+          const progress = await accountClient.updateProgress(user.uid, current => {
+            if (current.checkpoint?.revision !== savedRevision) return undefined;
+            return { highScore: Math.max(current.highScore || 0, score), checkpoint };
+          });
+          if (progress.checkpoint?.revision !== checkpoint.revision) {
+            throw new Error("Your saved run changed on another device. Try saving again.");
+          }
           if (accountUser?.uid === user.uid) accountProgress = progress;
         } else {
+          if (loadGuestCheckpoint()?.revision !== savedRevision) {
+            throw new Error("Your saved run changed in another tab. Try saving again.");
+          }
           localStorage.setItem(SAVED_RUN_KEY, JSON.stringify(checkpoint));
           guestCheckpoint = checkpoint;
           saveHighScore();
@@ -2012,25 +2030,6 @@
         pauseMessage = error.message || "Couldn't save the run. Try again.";
       } finally {
         savingRun = false;
-      }
-    }
-
-    function clearFinishedCheckpoint() {
-      const finished = resumedCheckpoint;
-      resumedCheckpoint = null;
-      if (!finished || finished.uid !== accountUser?.uid) return;
-      if (finished.uid) {
-        const score = killCount;
-        accountClient.updateProgress(finished.uid, current => current.checkpoint?.revision === finished.revision
-          ? { highScore: Math.max(current.highScore || 0, score) }
-          : undefined).catch(() => {});
-      } else if (loadGuestCheckpoint()?.revision === finished.revision) {
-        try {
-          localStorage.removeItem(SAVED_RUN_KEY);
-          guestCheckpoint = null;
-        } catch (error) {
-          // Keep the checkpoint available if browser storage cannot be changed.
-        }
       }
     }
 
@@ -2708,7 +2707,6 @@
       if (player.health <= 0) {
         player.health = 0;
         saveHighScore();
-        clearFinishedCheckpoint();
         setState("gameover");
         return;
       }
