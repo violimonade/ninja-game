@@ -55,31 +55,32 @@
     .touch-controls {
       display: none;
       position: absolute;
-      inset: auto 0 14px;
-      align-items: end;
-      justify-content: space-between;
-      padding: 0 20px;
+      inset: 3px;
+      --stick-edge-x: 17px;
+      --stick-edge-y: 11px;
       pointer-events: none;
       touch-action: none;
     }
 
-    .touch-controls.is-hidden {
-      display: none !important;
-    }
-
-    .joystick, .attack-button {
+    .touch-stick {
+      --stick-half: calc(var(--stick-size) / 2);
+      position: absolute;
+      left: clamp(var(--stick-half), var(--stick-x, var(--stick-home-x)), calc(100% - var(--stick-half)));
+      top: clamp(var(--stick-half), var(--stick-y, calc(100% - var(--stick-half) - var(--stick-edge-y))), calc(100% - var(--stick-half)));
+      width: var(--stick-size);
+      height: var(--stick-size);
+      transform: translate(-50%, -50%);
       pointer-events: auto;
       touch-action: none;
       -webkit-tap-highlight-color: transparent;
     }
 
     .joystick {
-      width: clamp(100px, 20vw, 150px);
-      height: clamp(100px, 20vw, 150px);
+      --stick-size: clamp(100px, 20vw, 150px);
+      --stick-home-x: calc(var(--stick-half) + var(--stick-edge-x));
       border: 2px solid rgba(244, 240, 220, 0.55);
       border-radius: 50%;
       background: rgba(8, 8, 8, 0.42);
-      position: relative;
     }
 
     .joystick::after {
@@ -109,8 +110,11 @@
     }
 
     .attack-button {
-      width: clamp(82px, 16vw, 118px);
-      height: clamp(82px, 16vw, 118px);
+      --stick-size: clamp(82px, 16vw, 118px);
+      --stick-home-x: calc(100% - var(--stick-half) - var(--stick-edge-x));
+      display: grid;
+      place-items: center;
+      padding: 0;
       border: 3px solid #f4f0dc;
       border-radius: 50%;
       background: rgba(199, 31, 47, 0.78);
@@ -122,6 +126,46 @@
     }
 
     .attack-button:active { background: rgba(255, 90, 65, 0.92); }
+    .attack-button .joystick-knob { display: none; }
+    .attack-button.is-joystick {
+      border: 2px solid rgba(244, 240, 220, 0.55);
+      background: rgba(8, 8, 8, 0.42);
+    }
+    .attack-button.is-joystick .joystick-knob {
+      display: block;
+      width: 52%;
+      height: 52%;
+    }
+    .attack-label { position: relative; pointer-events: none; }
+
+    .touch-controls.is-editing { display: block; }
+    .touch-controls.is-hidden { display: none; }
+    .touch-controls.is-editing .touch-stick { cursor: grab; }
+
+    .joystick-layout-actions {
+      position: absolute;
+      z-index: 1;
+      top: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 8px;
+    }
+
+    .joystick-layout-actions[hidden] { display: none; }
+    .joystick-layout-actions button {
+      min-width: 62px;
+      min-height: 36px;
+      padding: 4px 12px;
+      border: 1px solid #8b8777;
+      border-radius: 4px;
+      background: #211f1a;
+      color: #fff8e6;
+      font: bold 14px Arial, sans-serif;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+    .joystick-layout-actions .save-layout { background: #a92330; border-color: #dbb56a; }
 
     .account-dialog {
       width: min(390px, calc(100vw - 24px));
@@ -165,25 +209,32 @@
     #account-message { color: #ffe078; }
     #account-message:empty { display: none; }
 
-    @media (pointer: coarse) {
-      .touch-controls { display: flex; }
+    @media (any-pointer: coarse) {
+      .touch-controls:not(.is-hidden) { display: block; }
     }
 
-    @media (orientation: portrait) and (pointer: coarse) {
-      .touch-controls { bottom: 10px; padding: 0 14px; }
-      .joystick { width: clamp(86px, 24vw, 125px); height: clamp(86px, 24vw, 125px); }
-      .attack-button { width: clamp(72px, 20vw, 100px); height: clamp(72px, 20vw, 100px); }
+    @media (orientation: portrait) and (any-pointer: coarse) {
+      .touch-controls { --stick-edge-x: 11px; --stick-edge-y: 7px; }
+      .joystick { --stick-size: clamp(86px, 24vw, 125px); }
+      .attack-button { --stick-size: clamp(72px, 20vw, 100px); }
     }
   </style>
 </head>
 <body>
   <main class="game-shell" aria-label="Ninja Head Survival game">
     <canvas id="gameCanvas" width="1200" height="800" tabindex="0" aria-label="Ninja Head Survival. Use the menu to play, change settings, or quit."></canvas>
-    <div class="touch-controls" aria-label="Touch controls">
-      <div class="joystick" id="joystick" role="application" aria-label="Movement joystick">
+    <div class="touch-controls is-hidden" aria-label="Touch controls">
+      <div class="touch-stick joystick" id="joystick" role="application" aria-label="Movement joystick">
         <div class="joystick-knob" id="joystickKnob"></div>
       </div>
-      <button class="attack-button" id="attackButton" type="button" aria-label="Throw a star at the nearest zombie">ATTACK</button>
+      <button class="touch-stick attack-button" id="attackButton" type="button">
+        <span class="joystick-knob" id="attackKnob" aria-hidden="true"></span>
+        <span class="attack-label">ATTACK</span>
+      </button>
+    </div>
+    <div class="joystick-layout-actions" id="joystickLayoutActions" hidden>
+      <button id="resetJoystickLayout" type="button">Reset</button>
+      <button class="save-layout" id="saveJoystickLayout" type="button">Save</button>
     </div>
   </main>
 
@@ -233,6 +284,9 @@
     const PLAYER_BASE_ATTACK_COOLDOWN = 0.55;
     const PLAYER_MIN_ATTACK_COOLDOWN = 0.05;
     const PLAYER_BASE_PROJECTILE_SPEED = 650;
+    const SHURIKEN_TIP_RADIUS = 15;
+    const ATTACK_DRAG_THRESHOLD = 6;
+    const ATTACK_HOLD_DELAY = 120;
     const MAX_ZOMBIE_SLOWNESS = 0.95;
     const FINAL_SHOUT_HEALTH_THRESHOLD = 0.15;
     const FINAL_SHOUT_COOLDOWN = 30;
@@ -293,9 +347,23 @@
     zombieTintCanvas.height = zombieTintCanvas.width;
     const zombieTintCtx = zombieTintCanvas.getContext("2d");
     const gameShell = document.querySelector(".game-shell");
-    const joystick = document.getElementById("joystick");
-    const joystickKnob = document.getElementById("joystickKnob");
-    const attackButton = document.getElementById("attackButton");
+    const touchControls = document.querySelector(".touch-controls");
+    const joystickLayoutActions = document.getElementById("joystickLayoutActions");
+    const touchInput = window.matchMedia("(any-pointer: coarse)");
+    const movementStick = {
+      name: "movement",
+      element: document.getElementById("joystick"),
+      knob: document.getElementById("joystickKnob"),
+      pointerId: null
+    };
+    const attackStick = {
+      name: "attack",
+      element: document.getElementById("attackButton"),
+      knob: document.getElementById("attackKnob"),
+      pointerId: null,
+      aim: null,
+      autoAimAt: 0
+    };
     const accountDialog = document.getElementById("account-dialog");
     const accountForm = document.getElementById("account-form");
     const accountUsername = document.getElementById("account-username");
@@ -362,6 +430,7 @@
     const discardedCheckpoints = new Map();
     const checkpointDiscardsSyncing = new Set();
     let settings = loadSettings();
+    let joystickLayoutDraft = null;
     const touchMove = { x: 0, y: 0 };
     const menuButtons = [];
     const upgradeCards = [];
@@ -369,7 +438,7 @@
     const pauseButtons = [];
     const hudPauseButton = { x: WIDTH / 2 - 66, y: 20, width: 132, height: 42 };
     const upgradeRerollButton = { x: WIDTH / 2 - 150, y: 650, width: 300, height: 58 };
-    const heldAttack = { active: false, pointerId: null, autoTarget: false, x: 0, y: 0 };
+    const arenaAttack = { pointerId: null, target: null };
 
     const UPGRADE_POOL = [
       { id: "damage", name: "Damage", icon: "DMG", rarity: "Common", value: 1 },
@@ -582,7 +651,7 @@
     }
 
     function loadSettings() {
-      const defaults = { screenShake: true, particles: true };
+      const defaults = { screenShake: true, particles: true, attackJoystick: true, joystickMovement: false, joystickLayout: {} };
       try {
         return { ...defaults, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}") };
       } catch (error) {
@@ -600,12 +669,12 @@
 
     function setState(nextState) {
       state = nextState;
-      const showControls = state === "playing";
-      document.querySelector(".touch-controls").classList.toggle("is-hidden", !showControls);
-      if (!showControls) {
-        resetJoystick();
-        stopHeldAttack();
-      }
+      const editingLayout = state === "joystickLayout";
+      touchControls.classList.toggle("is-hidden", state !== "playing" && !editingLayout);
+      touchControls.classList.toggle("is-editing", editingLayout);
+      attackStick.element.classList.toggle("is-joystick", settings.attackJoystick || editingLayout);
+      joystickLayoutActions.hidden = !editingLayout;
+      resetTouchInput();
     }
 
     class Player {
@@ -670,8 +739,8 @@
         dx += touchMove.x;
         dy += touchMove.y;
 
-        if (dx !== 0 || dy !== 0) {
-          const length = Math.hypot(dx, dy);
+        const length = Math.hypot(dx, dy);
+        if (length > 1) {
           dx /= length;
           dy /= length;
         }
@@ -1658,7 +1727,7 @@
       ctx.beginPath();
       for (let i = 0; i < 8; i++) {
         const angle = i * Math.PI / 4;
-        const radius = i % 2 === 0 ? 15 : 5;
+        const radius = i % 2 === 0 ? SHURIKEN_TIP_RADIUS : 5;
         ctx.lineTo(Math.cos(angle) * radius, Math.sin(angle) * radius);
       }
       ctx.closePath();
@@ -2996,6 +3065,22 @@
       }
     }
 
+    function settingsOptions() {
+      const options = [
+        { action: "screenShake", label: `SCREEN SHAKE: ${settings.screenShake ? "ON" : "OFF"}` },
+        { action: "particles", label: `PARTICLES: ${settings.particles ? "ON" : "OFF"}` }
+      ];
+      if (touchInput.matches) {
+        options.push(
+          { action: "attackJoystick", label: `ATTACK JOYSTICK: ${settings.attackJoystick ? "ON" : "OFF"}` },
+          { action: "joystickMovement", label: `JOYSTICK MOVEMENT: ${settings.joystickMovement ? "ON" : "OFF"}` },
+          { action: "joystickLayout", label: "JOYSTICK LAYOUT" }
+        );
+      }
+      options.push({ action: "account", label: "ACCOUNT" }, { action: "back", label: "BACK" });
+      return options;
+    }
+
     function drawSettingsScreen() {
       drawBackground();
       ctx.fillStyle = "rgba(0, 0, 0, 0.72)";
@@ -3006,18 +3091,18 @@
       ctx.fillText("SETTINGS", WIDTH / 2, 150);
 
       menuButtons.length = 0;
-      const options = [
-        `SCREEN SHAKE: ${settings.screenShake ? "ON" : "OFF"}`,
-        `PARTICLES: ${settings.particles ? "ON" : "OFF"}`,
-        "ACCOUNT",
-        "BACK"
-      ];
-      for (let i = 0; i < options.length; i++) {
-        menuButtons.push(drawMenuButton(options[i], WIDTH / 2 - 230, 217 + i * 88, 460, 68, settingsSelection === i));
+      const options = settingsOptions();
+      const hasTouchOptions = touchInput.matches;
+      const startY = hasTouchOptions ? 190 : 217;
+      const spacing = hasTouchOptions ? 70 : 88;
+      const height = hasTouchOptions ? 58 : 68;
+      settingsSelection = Math.min(settingsSelection, options.length - 1);
+      for (const [index, { label }] of options.entries()) {
+        menuButtons.push(drawMenuButton(label, WIDTH / 2 - 250, startY + index * spacing, 500, height, settingsSelection === index));
       }
       ctx.fillStyle = "#b8b5a7";
       ctx.font = "19px Arial";
-      ctx.fillText("Particles control blood and all elemental effect visuals.", WIDTH / 2, 590);
+      if (!hasTouchOptions) ctx.fillText("Particles control blood and all elemental effect visuals.", WIDTH / 2, 590);
       ctx.fillText("Press Escape to return", WIDTH / 2, 710);
       ctx.textAlign = "left";
     }
@@ -3112,7 +3197,7 @@
       ctx.fillText("THANKS FOR PLAYING", WIDTH / 2, 390);
       ctx.fillStyle = "#b8b5a7";
       ctx.font = "24px Arial";
-      ctx.fillText("You may now close this tab or app.", WIDTH / 2, 445);
+      ctx.fillText("Close this tab or window to exit.", WIDTH / 2, 445);
       menuButtons.length = 0;
       menuButtons.push(drawMenuButton("RETURN TO MENU", WIDTH / 2 - 190, 515, 380, 70, true));
       ctx.textAlign = "left";
@@ -3377,6 +3462,11 @@
         return;
       }
 
+      if (state === "joystickLayout") {
+        drawBackground();
+        return;
+      }
+
       if (state === "quit") {
         drawQuitScreen();
         return;
@@ -3393,6 +3483,7 @@
       }
 
       drawBackground();
+      drawAttackAim();
 
       const arrivingBoss = arenaEvent?.type === "boss" && arenaEvent.warning > 0 ? arenaEvent.boss : null;
       if (arrivingBoss) arrivingBoss.drawShadow(true);
@@ -3467,25 +3558,32 @@
         settingsReturnState = "menu";
         setState("settings");
       }
-      if (action === "quit") setState("quit");
+      if (action === "quit") {
+        setState("quit");
+        window.close();
+      }
     }
 
     function activateSetting(index) {
-      if (index === 0) settings.screenShake = !settings.screenShake;
-      if (index === 1) {
-        settings.particles = !settings.particles;
-        if (!settings.particles) {
-          bloodParticles = [];
-          effectParticles = [];
-        }
+      const action = settingsOptions()[index]?.action;
+      if (action === "joystickLayout") {
+        joystickLayoutDraft = { ...settings.joystickLayout };
+        setState("joystickLayout");
+        return;
       }
-      if (index === 2) {
+      if (action === "account") {
         openAccountDialog();
         return;
       }
-      if (index === 3) {
+      if (action === "back") {
         setState(settingsReturnState);
         return;
+      }
+      if (!action) return;
+      settings[action] = !settings[action];
+      if (action === "particles" && !settings.particles) {
+        bloodParticles = [];
+        effectParticles = [];
       }
       saveSettings();
     }
@@ -3512,6 +3610,13 @@
 
     window.addEventListener("keydown", event => {
       if (accountDialog.open || (state === "paused" && savingRun)) return;
+      if (state === "joystickLayout") {
+        if (event.key === "Escape") {
+          joystickLayoutDraft = null;
+          setState("settings");
+        }
+        return;
+      }
       const key = event.key.toLowerCase();
       keys[key] = true;
 
@@ -3532,7 +3637,9 @@
 
       if (state === "settings" && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
         event.preventDefault();
-        settingsSelection = (settingsSelection + (event.key === "ArrowDown" ? 1 : 3)) % 4;
+        const count = settingsOptions().length;
+        const direction = event.key === "ArrowDown" ? 1 : -1;
+        settingsSelection = (settingsSelection + direction + count) % count;
         return;
       }
 
@@ -3601,29 +3708,39 @@
       }
     }
 
-    function startHeldAttack(position, pointerId, autoTarget = false) {
-      if (state !== "playing") return;
-      heldAttack.active = true;
-      heldAttack.pointerId = pointerId;
-      heldAttack.autoTarget = autoTarget;
-      heldAttack.x = position?.x ?? 0;
-      heldAttack.y = position?.y ?? 0;
-      continueHeldAttack();
+    function attackStickTarget() {
+      const reach = Math.hypot(WIDTH, HEIGHT);
+      return { x: player.x + attackStick.aim.x * reach, y: player.y + attackStick.aim.y * reach };
+    }
+
+    function drawAttackAim() {
+      if (state !== "playing" || !attackStick.aim) return;
+      const target = attackStickTarget();
+      ctx.save();
+      ctx.strokeStyle = "rgba(165, 165, 165, 0.5)";
+      ctx.lineWidth = SHURIKEN_TIP_RADIUS * 2;
+      ctx.beginPath();
+      ctx.moveTo(player.x, player.y);
+      ctx.lineTo(target.x, target.y);
+      ctx.stroke();
+      ctx.restore();
     }
 
     function continueHeldAttack() {
-      if (!heldAttack.active || state !== "playing") return;
-      const target = heldAttack.autoTarget
-        ? getNearestZombiePosition()
-        : { x: heldAttack.x, y: heldAttack.y };
-      throwStarAt(target);
+      if (state !== "playing") return;
+      if (attackStick.pointerId !== null) {
+        if (performance.now() < attackStick.autoAimAt) return;
+        attackStick.autoAimAt = 0;
+        throwStarAt(attackStick.aim ? attackStickTarget() : getNearestZombiePosition());
+      } else if (arenaAttack.target) {
+        throwStarAt(arenaAttack.target);
+      }
     }
 
-    function stopHeldAttack(pointerId = null) {
-      if (pointerId !== null && heldAttack.pointerId !== pointerId) return;
-      heldAttack.active = false;
-      heldAttack.pointerId = null;
-      heldAttack.autoTarget = false;
+    function stopArenaAttack(event) {
+      if (event && arenaAttack.pointerId !== event.pointerId) return;
+      arenaAttack.pointerId = null;
+      arenaAttack.target = null;
     }
 
     function getNearestZombiePosition() {
@@ -3642,6 +3759,7 @@
 
     canvas.addEventListener("pointerdown", event => {
       if (event.pointerType === "mouse" && event.button !== 0) return;
+      if (state === "joystickLayout") return;
       const point = getMousePosition(event);
 
       if (state === "menu") {
@@ -3691,78 +3809,196 @@
         return;
       }
 
-      if (event.target.closest && event.target.closest(".touch-controls")) return;
       if (pointInRect(point, hudPauseButton)) {
         pauseSelection = 0;
         pauseMessage = "";
         setState("paused");
         return;
       }
+      if (arenaAttack.pointerId !== null) return;
       canvas.setPointerCapture(event.pointerId);
-      startHeldAttack(point, event.pointerId);
+      arenaAttack.pointerId = event.pointerId;
+      arenaAttack.target = point;
+      continueHeldAttack();
     });
 
     canvas.addEventListener("pointermove", event => {
-      if (heldAttack.active && !heldAttack.autoTarget && heldAttack.pointerId === event.pointerId) {
-        const point = getMousePosition(event);
-        heldAttack.x = point.x;
-        heldAttack.y = point.y;
-      }
+      if (arenaAttack.pointerId === event.pointerId) arenaAttack.target = getMousePosition(event);
     });
-    canvas.addEventListener("pointerup", event => stopHeldAttack(event.pointerId));
-    canvas.addEventListener("pointercancel", event => stopHeldAttack(event.pointerId));
+    canvas.addEventListener("pointerup", stopArenaAttack);
+    canvas.addEventListener("pointercancel", stopArenaAttack);
+    canvas.addEventListener("lostpointercapture", stopArenaAttack);
 
-    let joystickPointer = null;
-    function updateJoystick(event) {
-      const rect = joystick.getBoundingClientRect();
-      const centerX = rect.left + rect.width / 2;
-      const centerY = rect.top + rect.height / 2;
-      const maxRadius = rect.width * 0.34;
-      let dx = event.clientX - centerX;
-      let dy = event.clientY - centerY;
-      const length = Math.hypot(dx, dy);
-      if (length > maxRadius) {
-        dx = dx / length * maxRadius;
-        dy = dy / length * maxRadius;
+    function setStickPosition(stick, position) {
+      const style = stick.element.style;
+      if (Number.isFinite(position?.x) && Number.isFinite(position?.y)) {
+        style.setProperty("--stick-x", `${clamp(position.x, 0, 1) * 100}%`);
+        style.setProperty("--stick-y", `${clamp(position.y, 0, 1) * 100}%`);
+      } else {
+        style.removeProperty("--stick-x");
+        style.removeProperty("--stick-y");
       }
-      touchMove.x = dx / maxRadius;
-      touchMove.y = dy / maxRadius;
-      joystickKnob.style.left = `calc(50% + ${dx}px)`;
-      joystickKnob.style.top = `calc(50% + ${dy}px)`;
     }
 
-    function resetJoystick() {
-      joystickPointer = null;
+    function placeStick(stick, x, y) {
+      const bounds = touchControls.getBoundingClientRect();
+      const half = stick.element.offsetWidth / 2;
+      stick.centerX = clamp(x, bounds.left + half, bounds.right - half);
+      stick.centerY = clamp(y, bounds.top + half, bounds.bottom - half);
+      const position = {
+        x: (stick.centerX - bounds.left) / bounds.width,
+        y: (stick.centerY - bounds.top) / bounds.height
+      };
+      setStickPosition(stick, position);
+      return position;
+    }
+
+    function resetStick(stick) {
+      const pointerId = stick.pointerId;
+      stick.pointerId = null;
+      if (pointerId !== null && stick.element.hasPointerCapture(pointerId)) {
+        stick.element.releasePointerCapture(pointerId);
+      }
+      stick.knob.style.left = "50%";
+      stick.knob.style.top = "50%";
+      const layout = joystickLayoutDraft ?? settings.joystickLayout;
+      setStickPosition(stick, layout?.[stick.name]);
+    }
+
+    function resetTouchInput() {
+      resetStick(movementStick);
+      resetStick(attackStick);
       touchMove.x = 0;
       touchMove.y = 0;
-      joystickKnob.style.left = "50%";
-      joystickKnob.style.top = "50%";
+      attackStick.aim = null;
+      attackStick.autoAimAt = 0;
+      stopArenaAttack();
     }
 
-    joystick.addEventListener("pointerdown", event => {
-      event.preventDefault();
-      joystickPointer = event.pointerId;
-      joystick.setPointerCapture(event.pointerId);
-      updateJoystick(event);
+    function updateStickInput(stick, event) {
+      if (stick.pointerId !== event.pointerId) return;
+      if (state === "joystickLayout") {
+        joystickLayoutDraft[stick.name] = placeStick(stick, event.clientX - stick.grabX, event.clientY - stick.grabY);
+        return;
+      }
+      if (state !== "playing" || (stick === attackStick && !settings.attackJoystick)) return;
+
+      let dx = event.clientX - stick.originX;
+      let dy = event.clientY - stick.originY;
+      const distance = Math.hypot(dx, dy);
+      if (settings.joystickMovement && distance > stick.radius) {
+        const excess = 1 - stick.radius / distance;
+        const { centerX, centerY } = stick;
+        placeStick(stick, centerX + dx * excess, centerY + dy * excess);
+        stick.originX += stick.centerX - centerX;
+        stick.originY += stick.centerY - centerY;
+        dx = event.clientX - stick.originX;
+        dy = event.clientY - stick.originY;
+      }
+
+      const length = Math.hypot(dx, dy);
+      const scale = stick.radius / Math.max(stick.radius, length);
+      stick.knob.style.left = `calc(50% + ${dx * scale}px)`;
+      stick.knob.style.top = `calc(50% + ${dy * scale}px)`;
+      if (stick === movementStick) {
+        touchMove.x = dx * scale / stick.radius;
+        touchMove.y = dy * scale / stick.radius;
+      } else {
+        stick.aim = length > ATTACK_DRAG_THRESHOLD ? { x: dx / length, y: dy / length } : null;
+        if (stick.aim) stick.autoAimAt = 0;
+        continueHeldAttack();
+      }
+    }
+
+    function bindStick(stick) {
+      stick.element.addEventListener("pointerdown", event => {
+        if (stick.pointerId !== null || event.button !== 0 || (state !== "playing" && state !== "joystickLayout")) return;
+        event.preventDefault();
+        stick.pointerId = event.pointerId;
+        stick.element.setPointerCapture(event.pointerId);
+
+        const rect = stick.element.getBoundingClientRect();
+        stick.centerX = rect.left + rect.width / 2;
+        stick.centerY = rect.top + rect.height / 2;
+        stick.radius = rect.width * 0.34;
+        if (state === "joystickLayout") {
+          stick.grabX = event.clientX - stick.centerX;
+          stick.grabY = event.clientY - stick.centerY;
+          return;
+        }
+
+        const floating = settings.joystickMovement && (stick === movementStick || settings.attackJoystick);
+        if (floating) placeStick(stick, event.clientX, event.clientY);
+        stick.originX = floating || stick === attackStick ? event.clientX : stick.centerX;
+        stick.originY = floating || stick === attackStick ? event.clientY : stick.centerY;
+        if (stick === movementStick) {
+          updateStickInput(stick, event);
+        } else {
+          stick.autoAimAt = settings.attackJoystick ? performance.now() + ATTACK_HOLD_DELAY : 0;
+          continueHeldAttack();
+        }
+      });
+      stick.element.addEventListener("pointermove", event => updateStickInput(stick, event));
+
+      function finishInput(event) {
+        if (stick.pointerId !== event.pointerId) return;
+        if (state === "playing" && stick === attackStick && event.type === "pointerup" && stick.autoAimAt) {
+          throwStarAt(getNearestZombiePosition());
+        }
+        resetStick(stick);
+        if (stick === movementStick) {
+          touchMove.x = 0;
+          touchMove.y = 0;
+        } else {
+          stick.aim = null;
+          stick.autoAimAt = 0;
+        }
+      }
+
+      stick.element.addEventListener("pointerup", finishInput);
+      stick.element.addEventListener("pointercancel", finishInput);
+      stick.element.addEventListener("lostpointercapture", finishInput);
+    }
+
+    bindStick(movementStick);
+    bindStick(attackStick);
+    attackStick.element.addEventListener("click", event => {
+      if (state === "playing" && event.detail === 0) throwStarAt(getNearestZombiePosition());
     });
-    joystick.addEventListener("pointermove", event => {
-      if (event.pointerId === joystickPointer) updateJoystick(event);
+
+    function bindLayoutButton(id, action) {
+      const button = document.getElementById(id);
+      button.addEventListener("pointerdown", event => {
+        if (event.button === 0) button.setPointerCapture(event.pointerId);
+      });
+      button.addEventListener("pointerup", event => {
+        const releasedOnButton = button.contains(document.elementFromPoint(event.clientX, event.clientY));
+        if (state === "joystickLayout" && button.hasPointerCapture(event.pointerId) && releasedOnButton) {
+          action();
+        }
+      });
+      button.addEventListener("click", event => {
+        if (state === "joystickLayout" && event.detail === 0) action();
+      });
+    }
+
+    bindLayoutButton("resetJoystickLayout", () => {
+      joystickLayoutDraft = {};
+      resetTouchInput();
     });
-    joystick.addEventListener("pointerup", resetJoystick);
-    joystick.addEventListener("pointercancel", resetJoystick);
-    attackButton.addEventListener("pointerdown", event => {
-      event.preventDefault();
-      attackButton.setPointerCapture(event.pointerId);
-      startHeldAttack(getNearestZombiePosition(), event.pointerId, true);
+    bindLayoutButton("saveJoystickLayout", () => {
+      settings.joystickLayout = joystickLayoutDraft;
+      joystickLayoutDraft = null;
+      saveSettings();
+      setState("settings");
     });
-    attackButton.addEventListener("pointerup", event => stopHeldAttack(event.pointerId));
-    attackButton.addEventListener("pointercancel", event => stopHeldAttack(event.pointerId));
 
     // Some iOS Safari versions still double-tap zoom on positioned elements,
     // even when their touch-action is none. Game input is handled on pointerdown,
     // so cancel the browser's default action only for a rapid second touch.
     let lastTouchEnd = 0;
     gameShell.addEventListener("touchend", event => {
+      if (event.target.closest(".joystick-layout-actions")) return;
       const now = performance.now();
       if (lastTouchEnd && now - lastTouchEnd < 350) {
         event.preventDefault();
@@ -3772,8 +4008,9 @@
 
     window.addEventListener("blur", () => {
       for (const key of Object.keys(keys)) keys[key] = false;
-      resetJoystick();
+      resetTouchInput();
     });
+    window.addEventListener("resize", resetTouchInput);
 
     async function runAccountAction(message, action) {
       if (!accountClient || accountBusy) return;
