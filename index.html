@@ -52,6 +52,8 @@
       touch-action: none;
     }
 
+    canvas.difficulty-screen { image-rendering: auto; }
+
     .touch-controls {
       display: none;
       position: absolute;
@@ -259,11 +261,11 @@
   <script src="./accounts.js"></script>
   <script>
     // Update this single value for each release, following MAJOR.MINOR.PATCH.
-    const APP_VERSION = "0.8.3";
+    const APP_VERSION = "0.8.4";
     const HIGH_SCORE_KEY = "ninja-head-survival-high-score";
     const SAVED_RUN_KEY = "ninja-head-survival-run";
     const DISCARDED_RUN_KEY = `${SAVED_RUN_KEY}-discarded`;
-    const RUN_SAVE_VERSION = 1;
+    const RUN_SAVE_VERSION = 2;
     const SETTINGS_KEY = "ninja-head-survival-settings";
     const CHEST_DROP_CHANCE = 0.01;
     const FLESH_DROP_CHANCE = 0.05;
@@ -274,6 +276,25 @@
     ];
     const HORDE_MILESTONES = [200, 400, 650, 850, 1250, 1500, 1750];
     const LATE_GAME_SCORE = 10000;
+    const HARD_LATE_SCALING_SCORE = 1000;
+    const ZOMBIE_SPAWN_SURGE_SCORE = 1000;
+    const NORMAL_EARLY_ZOMBIE_SPAWN_LIMIT = 8;
+    const NORMAL_ZOMBIE_SPAWN_LIMIT = 64; // Late-game spawn events per second before hordes.
+    const DIFFICULTIES = {
+      easy: {
+        label: "Easy", accent: "#a9cb91", description: "4 starting zombies · Half scaling",
+        startingZombies: 4, startingSpawnRate: 0.5, enemyScale: 0.5, lateScale: 0
+      },
+      normal: {
+        label: "Normal", accent: "#e4be76", description: "8 starting zombies · Standard scaling",
+        startingZombies: 8, startingSpawnRate: 1, enemyScale: 1, lateScale: 0
+      },
+      hard: {
+        label: "Hard", accent: "#ff796b", description: "Double scaling · Escalates after 1,000 kills",
+        startingZombies: 8, startingSpawnRate: 1, enemyScale: 2, lateScale: 1
+      }
+    };
+    const DIFFICULTY_IDS = Object.keys(DIFFICULTIES);
     const BURST_LAUNCH_DELAY = 0.045;
     const KNOCKBACK_DISTANCE = 8;
     const ZOMBIE_KNOCKBACK_DURATION = 0.08;
@@ -282,7 +303,7 @@
     const HORDE_DURATION = 15;
     const FULL_CIRCLE = Math.PI * 2;
     const PLAYER_BASE_ATTACK_COOLDOWN = 0.55;
-    const PLAYER_MIN_ATTACK_COOLDOWN = 0.05;
+    const PLAYER_MIN_ATTACK_COOLDOWN = 0.001;
     const PLAYER_BASE_PROJECTILE_SPEED = 650;
     const SHURIKEN_TIP_RADIUS = 15;
     const ATTACK_DRAG_THRESHOLD = 6;
@@ -311,7 +332,11 @@
     const DASHER_WINDUP_TIME = 0.65;
     const DASHER_SPEED = 400;
     const DASHER_SIDE_VOLLEYS = 4;
+    const SPITTER_SHOT_INTERVAL = 2.5;
+    const SPITTER_DOUBLE_RATE_SCORE = 500;
     const ENERGY_BALL_SPEED = 230;
+    const BOSS_SLOWNESS_REDUCTION = 0.5;
+    const BOSS_ATTACK_TIME_DECAY = 0.97;
     const ZOMBIE_VARIANTS = {
       buff: { minScore: 71, interval: [15, 35], radius: 34, health: 3, damage: 1.5, speed: 0.8, attackSpeed: 1.5, damageReduction: 0.25 },
       tank: { minScore: 31, interval: [5, 8], radius: 31, health: 1.5, damage: 0.8, speed: 1, damageReduction: 0.5 },
@@ -398,6 +423,8 @@
     let nextUpgradeScore = SCORE_UPGRADE_MILESTONES[0];
     let pendingScoreUpgrades = 0;
     let menuSelection = 0;
+    let difficulty = "normal";
+    let difficultySelection = "normal";
     let settingsSelection = 0;
     let pauseSelection = 0;
     let settingsReturnState = "menu";
@@ -669,6 +696,7 @@
 
     function setState(nextState) {
       state = nextState;
+      canvas.classList.toggle("difficulty-screen", state === "difficulty");
       const editingLayout = state === "joystickLayout";
       touchControls.classList.toggle("is-hidden", state !== "playing" && !editingLayout);
       touchControls.classList.toggle("is-editing", editingLayout);
@@ -726,6 +754,11 @@
         return this.finalShout > 0 && this.finalShoutCooldown === 0;
       }
 
+      get rechargeDuration() {
+        const chargeMultiplier = this.attackCharges === 0 ? 1 : 0.5;
+        return Math.max(PLAYER_MIN_ATTACK_COOLDOWN, this.attackCooldown * chargeMultiplier);
+      }
+
       update(dt) {
         this.finalShoutCooldown = Math.max(0, this.finalShoutCooldown - dt);
         let dx = 0;
@@ -765,11 +798,11 @@
         const maxCharges = 1 + this.burst;
         if (this.attackCharges < maxCharges) {
           this.rechargeTimer += dt;
-          let rechargeDuration = this.attackCharges === 0 ? this.attackCooldown : this.attackCooldown * 0.5;
+          let rechargeDuration = this.rechargeDuration;
           while (this.rechargeTimer >= rechargeDuration && this.attackCharges < maxCharges) {
             this.rechargeTimer -= rechargeDuration;
             this.attackCharges += 1;
-            rechargeDuration = this.attackCooldown * 0.5;
+            rechargeDuration = this.rechargeDuration;
           }
         } else {
           this.rechargeTimer = 0;
@@ -822,6 +855,11 @@
       }
     }
 
+    function enemyScalingScore() {
+      const { enemyScale, lateScale } = DIFFICULTIES[difficulty];
+      return killCount * enemyScale + Math.max(0, killCount - HARD_LATE_SCALING_SCORE) * lateScale;
+    }
+
     class Zombie {
       constructor(x, y, type = "normal") {
         this.id = nextZombieId++;
@@ -830,7 +868,7 @@
         this.type = type;
         const variant = ZOMBIE_VARIANTS[type];
         this.radius = variant?.radius ?? 25;
-        const scoreStrength = killCount;
+        const scoreStrength = enemyScalingScore();
         this.speed = (54 + Math.random() * 22) * (1 + Math.min(3, scoreStrength * 0.003)) * (variant?.speed ?? 1);
         this.maxHealth = (2 + scoreStrength * 0.04) * (variant?.health ?? 1);
         this.health = this.maxHealth;
@@ -839,7 +877,7 @@
         this.attackCooldown = Math.max(0.25, 1.1 - scoreStrength * 0.001) / (variant?.attackSpeed ?? 1);
         this.damageReduction = variant?.damageReduction ?? 0;
         this.attackTimer = Math.random() * 0.25;
-        this.shotTimer = Math.max(0.25, 1.1 - scoreStrength * 0.001) / (variant?.shotTimer ?? 2.5);
+        this.shotTimer = SPITTER_SHOT_INTERVAL;
         this.knockbackX = 0;
         this.knockbackY = 0;
         this.knockbackTime = 0;
@@ -867,9 +905,11 @@
         this.updateKnockback(dt);
         this.moveToward(dt, target);
         if (this.type === "spitter") {
-          this.shotTimer -= dt;
+          const score = enemyScalingScore();
+          const fireRateMultiplier = 1 + 2 * score / (SPITTER_DOUBLE_RATE_SCORE + score);
+          this.shotTimer -= dt * fireRateMultiplier;
           if (this.shotTimer <= 0) {
-            this.shotTimer += Math.max(0.25, 1.1 - scoreStrength * 0.001) / (variant?.shotTimer ?? 2.5);
+            this.shotTimer += SPITTER_SHOT_INTERVAL;
             fireEnergyBall(this, Math.atan2(target.y - this.y, target.x - this.x));
           }
         }
@@ -1267,12 +1307,13 @@
         this.radius = 68;
         this.slamRadius = 190;
         this.jumpRadius = 200;
-        const encounterMultiplier = 20 + 20 * bossesDefeated;
+        const encounterStrength = bossesDefeated * DIFFICULTIES[difficulty].enemyScale;
+        const encounterMultiplier = 20 + 20 * encounterStrength;
         this.maxHealth *= encounterMultiplier;
         this.health = this.maxHealth;
-        this.attackDamage *= 5 + 2.5 * bossesDefeated;
-        this.damageReduction = Math.min(0.95, 0.75 + 0.05 * bossesDefeated);
-        this.attackCooldown *= Math.max(0.5, 3 - 0.05 * bossesDefeated);
+        this.attackDamage *= 5 + 2.5 * encounterStrength;
+        this.damageReduction = Math.min(0.95, 0.75 + 0.05 * encounterStrength);
+        this.attackCooldown *= Math.max(0.5, 3 - 0.05 * encounterStrength);
         this.attackTimer = 0.6;
         this.summonTimer = BOSS_SUMMON_DELAY;
         this.phase = "walk";
@@ -1289,13 +1330,16 @@
       update(dt, target) {
         updateZombieEffects(this, dt);
         if (this.dead) return;
-        this.attackTimer = Math.max(0, this.attackTimer - dt);
+        // Each defeated boss brings attack timings closer to half their starting duration.
+        const encounterStrength = bossesDefeated * DIFFICULTIES[difficulty].enemyScale;
+        const attackTime = dt / (0.5 + 0.5 * BOSS_ATTACK_TIME_DECAY ** encounterStrength);
+        this.attackTimer = Math.max(0, this.attackTimer - attackTime);
         this.summonTimer = Math.max(0, this.summonTimer - dt);
-        this.phaseTime += dt;
+        this.phaseTime += attackTime;
         const dx = target.x - this.x;
         const dy = target.y - this.y;
         const distance = Math.hypot(dx, dy);
-        const movement = 1 - Math.min(MAX_ZOMBIE_SLOWNESS, this.slownessAmount);
+        const movement = 1 - Math.min(MAX_ZOMBIE_SLOWNESS, this.slownessAmount) * (1 - BOSS_SLOWNESS_REDUCTION);
 
         if (this.phase === "slamWindup" && this.phaseTime >= 0.65) {
           this.phase = "slam";
@@ -1345,8 +1389,8 @@
           this.dashHit = false;
           this.attackTimer = this.attackCooldown;
         } else if (this.phase === "dash") {
-          const nextX = this.x + this.dashX * 860 * movement * dt;
-          const nextY = this.y + this.dashY * 860 * movement * dt;
+          const nextX = this.x + this.dashX * 860 * movement * attackTime;
+          const nextY = this.y + this.dashY * 860 * movement * attackTime;
           this.x = clamp(nextX, this.radius, WIDTH - this.radius);
           this.y = clamp(nextY, this.radius, HEIGHT - this.radius);
           if (!this.dashHit && Math.hypot(target.x - this.x, target.y - this.y) < this.radius + target.radius) {
@@ -2019,11 +2063,12 @@
       mainMenuMessage = "";
     }
 
-    function startGame() {
+    function startGame(nextDifficulty = difficulty) {
       const saved = accountUser ? currentCheckpoint() : loadGuestCheckpoint();
       if (saved) discardCheckpoint({ uid: accountUser?.uid, revision: saved.revision });
+      difficulty = nextDifficulty;
       resetRun();
-      for (let i = 0; i < 8; i++) {
+      for (let i = 0; i < DIFFICULTIES[difficulty].startingZombies; i++) {
         spawnZombie();
       }
       setState("playing");
@@ -2032,6 +2077,7 @@
     function createCheckpoint() {
       const data = JSON.stringify({
         version: RUN_SAVE_VERSION,
+        difficulty,
         player: { ...player, defenders: player.defenders.map(star => ({ ...star, contacts: [...star.contacts] })) },
         zombies,
         stars: stars.map(star => ({ ...star, hitZombieIds: [...star.hitZombieIds] })),
@@ -2067,7 +2113,7 @@
       if (!checkpoint) return;
       try {
         const run = JSON.parse(checkpoint.data);
-        if (run.version !== RUN_SAVE_VERSION || !(run.player.health > 0) ||
+        if ((run.version !== 1 && run.version !== RUN_SAVE_VERSION) || !(run.player.health > 0) ||
             !Number.isFinite(run.player.maxHealth) || !Number.isSafeInteger(run.killCount) ||
             !Number.isFinite(run.survivalTime) || !Number.isFinite(run.nextUpgradeScore)) {
           throw new Error("Unsupported saved run.");
@@ -2090,6 +2136,7 @@
         }
         if (!Array.isArray(run.queuedEvents) || !Array.isArray(run.pendingExplosions)) throw new Error("Invalid saved events.");
 
+        difficulty = Object.hasOwn(DIFFICULTIES, run.difficulty) ? run.difficulty : "normal";
         resetRun();
         player = restoredPlayer;
         zombies = restoredZombies;
@@ -2723,6 +2770,15 @@
       };
     }
 
+    function zombieSpawnRate() {
+      const { startingSpawnRate, enemyScale } = DIFFICULTIES[difficulty];
+      const spawnScore = enemyScalingScore() / enemyScale;
+      const earlyLimit = NORMAL_EARLY_ZOMBIE_SPAWN_LIMIT * enemyScale;
+      const baseRate = startingSpawnRate + (earlyLimit - startingSpawnRate) * spawnScore / (1000 + spawnScore);
+      const surge = clamp((killCount - ZOMBIE_SPAWN_SURGE_SCORE) / (LATE_GAME_SCORE - ZOMBIE_SPAWN_SURGE_SCORE), 0, 1);
+      return baseRate + (NORMAL_ZOMBIE_SPAWN_LIMIT * enemyScale - baseRate) * surge;
+    }
+
     function update(dt) {
       if (state === "playing" || state === "gameover") {
         for (const effect of explosionEffects) effect.life -= dt;
@@ -2736,9 +2792,7 @@
       player.update(dt);
       const spawnTime = updateArenaEvent(dt);
       updateDefeatedBosses(dt);
-      // Start at one zombie per second and approach eight as the score rises.
-      const spawnRate = 1 + 7 * killCount / (1000 + killCount);
-      spawnProgress += spawnTime * spawnRate;
+      spawnProgress += spawnTime * zombieSpawnRate();
       while (spawnProgress >= 1) {
         spawnProgress -= 1;
         spawnZombie();
@@ -2924,11 +2978,8 @@
       ctx.textAlign = "left";
 
       const maxCharges = 1 + player.burst;
-      const currentRechargeDuration = player.attackCharges === 0
-        ? player.attackCooldown
-        : player.attackCooldown * 0.5;
       const rechargePercent = player.attackCharges < maxCharges
-        ? player.rechargeTimer / currentRechargeDuration
+        ? player.rechargeTimer / player.rechargeDuration
         : 1;
       ctx.fillStyle = "rgba(8, 8, 8, 0.55)";
       ctx.fillRect(22, HEIGHT - 68, 238, 45);
@@ -3065,6 +3116,139 @@
       }
     }
 
+    function drawDifficultySkull(x, y, id, accent) {
+      ctx.save();
+      ctx.translate(x, y);
+
+      const glow = ctx.createRadialGradient(0, 0, 12, 0, 0, 106);
+      glow.addColorStop(0, `${accent}52`);
+      glow.addColorStop(1, `${accent}00`);
+      ctx.fillStyle = glow;
+      ctx.fillRect(-106, -106, 212, 212);
+      ctx.strokeStyle = `${accent}45`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 84, 0, FULL_CIRCLE);
+      ctx.stroke();
+
+      const bone = ctx.createLinearGradient(-24, -65, 24, 72);
+      bone.addColorStop(0, "#fff3d4");
+      bone.addColorStop(1, id === "hard" ? "#b87366" : "#ac9672");
+      ctx.fillStyle = bone;
+      ctx.strokeStyle = "#181412";
+      ctx.lineWidth = 5;
+      ctx.lineJoin = "round";
+      ctx.beginPath();
+      ctx.moveTo(-26, 63);
+      ctx.lineTo(-34, 41);
+      ctx.lineTo(-50, 37);
+      ctx.bezierCurveTo(-75, 12, -68, -35, -47, -53);
+      ctx.bezierCurveTo(-24, -74, 24, -74, 47, -53);
+      ctx.bezierCurveTo(68, -35, 75, 12, 50, 37);
+      ctx.lineTo(34, 41);
+      ctx.lineTo(26, 63);
+      ctx.quadraticCurveTo(0, 75, -26, 63);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      for (const side of [-1, 1]) {
+        ctx.save();
+        ctx.scale(side, 1);
+        ctx.fillStyle = "#21191a";
+        ctx.beginPath();
+        if (id === "hard") {
+          ctx.moveTo(9, -1);
+          ctx.lineTo(43, -19);
+          ctx.quadraticCurveTo(54, 7, 37, 19);
+          ctx.quadraticCurveTo(15, 23, 9, -1);
+        } else {
+          ctx.ellipse(28, -2, 17, id === "easy" ? 14 : 19, -0.15, 0, FULL_CIRCLE);
+        }
+        ctx.fill();
+
+        ctx.fillStyle = accent;
+        ctx.beginPath();
+        ctx.ellipse(26, id === "hard" ? 5 : -1, id === "hard" ? 6 : 3.5, 3.5, 0, 0, FULL_CIRCLE);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      ctx.fillStyle = "#21191a";
+      ctx.beginPath();
+      ctx.moveTo(0, 12);
+      ctx.lineTo(8, 28);
+      ctx.lineTo(-8, 28);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = "#604737";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(-23, 47);
+      ctx.quadraticCurveTo(0, id === "easy" ? 59 : 51, 23, 47);
+      for (const tooth of [-14, -5, 5, 14]) {
+        ctx.moveTo(tooth, 45);
+        ctx.lineTo(tooth, 60);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function drawDifficultyScreen() {
+      drawBackground();
+      ctx.fillStyle = "rgba(12, 11, 10, 0.8)";
+      ctx.fillRect(0, 0, WIDTH, HEIGHT);
+
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#f4f0dc";
+      ctx.font = "bold 58px Arial";
+      ctx.fillText("SELECT DIFFICULTY", WIDTH / 2, 145);
+
+      menuButtons.length = 0;
+      for (const [index, id] of DIFFICULTY_IDS.entries()) {
+        const { label, accent, description } = DIFFICULTIES[id];
+        const card = { x: 84 + index * 352, y: 205, width: 328, height: 355, action: id };
+        const selected = id === difficultySelection;
+        const centerX = card.x + card.width / 2;
+        const panel = ctx.createLinearGradient(card.x, card.y, card.x, card.y + card.height);
+        panel.addColorStop(0, selected ? "#302921" : "#221d19");
+        panel.addColorStop(1, "#171412");
+        ctx.fillStyle = panel;
+        ctx.strokeStyle = selected ? accent : "#554738";
+        ctx.lineWidth = selected ? 4 : 2;
+        ctx.fillRect(card.x, card.y, card.width, card.height);
+        ctx.strokeRect(card.x, card.y, card.width, card.height);
+        ctx.fillStyle = selected ? accent : `${accent}88`;
+        ctx.fillRect(centerX - 36, card.y, 72, 4);
+        drawDifficultySkull(centerX, card.y + 124, id, accent);
+
+        ctx.fillStyle = accent;
+        ctx.font = "bold 40px Arial";
+        ctx.fillText(label, centerX, card.y + 248);
+        ctx.fillStyle = "#e4d8c6";
+        ctx.font = "23px Arial";
+        for (const [line, text] of description.split(" · ").entries()) {
+          ctx.fillText(text, centerX, card.y + 286 + line * 26);
+        }
+        menuButtons.push(card);
+      }
+
+      if (mainMenuMessage) {
+        ctx.fillStyle = "#ffe078";
+        ctx.font = "22px Arial";
+        ctx.fillText(mainMenuMessage, WIDTH / 2, 611);
+      }
+      const back = drawMenuButton("BACK", WIDTH / 2 - 105, 650, 210, 54);
+      menuButtons.push({ ...back, action: "back" });
+      if (!touchInput.matches) {
+        ctx.fillStyle = "#b8b5a7";
+        ctx.font = "21px Arial";
+        ctx.fillText("← → to choose   •   Enter to start   •   Escape to go back", WIDTH / 2, 752);
+      }
+      ctx.textAlign = "left";
+    }
+
     function settingsOptions() {
       const options = [
         { action: "screenShake", label: `SCREEN SHAKE: ${settings.screenShake ? "ON" : "OFF"}` },
@@ -3137,14 +3321,14 @@
       ctx.fillText("GAME PAUSED", WIDTH / 2, 92);
       ctx.fillStyle = "#c92f37";
       ctx.font = "20px Arial";
-      ctx.fillText(`SCORE ${killCount}  •  NEXT UPGRADE ${nextUpgradeScore}`, WIDTH / 2, 128);
+      ctx.fillText(`${DIFFICULTIES[difficulty].label.toUpperCase()}  •  SCORE ${killCount}  •  NEXT UPGRADE ${nextUpgradeScore}`, WIDTH / 2, 128);
 
       const stats = [
         ["Damage", formatNumber(player.damage)],
         ["Critical hit", `${formatNumber(player.criticalHit * 100)}%`, "criticalHit"],
         ["Knockback range", formatNumber(player.knockback)],
         ["Armor", formatNumber(player.armor), "armor"],
-        ["Attack cooldown", `${player.attackCooldown.toFixed(2)}s`, "attackSpeed"],
+        ["Attack cooldown", `${player.attackCooldown.toFixed(3)}s`, "attackSpeed"],
         ["Projectile speed", formatNumber(player.projectileSpeed)],
         ["Movement speed", formatNumber(player.speed)],
         ["Max health", formatNumber(player.maxHealth)],
@@ -3457,6 +3641,11 @@
         return;
       }
 
+      if (state === "difficulty") {
+        drawDifficultyScreen();
+        return;
+      }
+
       if (state === "settings") {
         drawSettingsScreen();
         return;
@@ -3546,11 +3735,8 @@
       mainMenuMessage = "";
       if (action === "continue") continueSavedRun();
       if (action === "play") {
-        if (accountUser && !accountProgress) {
-          mainMenuMessage = accountProgressError || "Wait for your saved run to finish syncing.";
-        } else {
-          startGame();
-        }
+        difficultySelection = "normal";
+        setState("difficulty");
       }
       if (action === "login") openAccountDialog();
       if (action === "settings") {
@@ -3561,6 +3747,19 @@
       if (action === "quit") {
         setState("quit");
         window.close();
+      }
+    }
+
+    function activateDifficulty(action) {
+      if (action === "back") {
+        mainMenuMessage = "";
+        setState("menu");
+      } else if (Object.hasOwn(DIFFICULTIES, action)) {
+        if (accountUser && !accountProgress) {
+          mainMenuMessage = accountProgressError || "Wait for your saved run to finish syncing.";
+          return;
+        }
+        startGame(action);
       }
     }
 
@@ -3610,6 +3809,20 @@
 
     window.addEventListener("keydown", event => {
       if (accountDialog.open || (state === "paused" && savingRun)) return;
+      if (state === "difficulty") {
+        if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+          event.preventDefault();
+          const index = DIFFICULTY_IDS.indexOf(difficultySelection);
+          const direction = event.key === "ArrowRight" ? 1 : -1;
+          const count = DIFFICULTY_IDS.length;
+          difficultySelection = DIFFICULTY_IDS[(index + direction + count) % count];
+        } else if (event.key === "Enter" && !event.repeat) {
+          activateDifficulty(difficultySelection);
+        } else if (event.key === "Escape") {
+          activateDifficulty("back");
+        }
+        return;
+      }
       if (state === "joystickLayout") {
         if (event.key === "Escape") {
           joystickLayoutDraft = null;
@@ -3768,6 +3981,12 @@
           menuSelection = index;
           activateMainMenu(menuButtons[index].action);
         }
+        return;
+      }
+
+      if (state === "difficulty") {
+        const button = menuButtons.find(item => pointInRect(point, item));
+        if (button) activateDifficulty(button.action);
         return;
       }
 

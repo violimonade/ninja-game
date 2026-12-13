@@ -4,7 +4,11 @@ A small, fast survival game that runs directly in your browser. Play as a ninja,
 
 ## Play
 
-Open [the game on GitHub Pages](https://violimonade.github.io/ninja-game/) or open `index.html` in a modern browser. Choose **Play** from the main menu to begin.
+Open [the game on GitHub Pages](https://violimonade.github.io/ninja-game/) or open `index.html` in a modern browser. Choose **Play** or **New Run** from the main menu, then select a difficulty.
+
+- **Easy** starts with four zombies, halves enemy scaling, and spawns fewer zombies.
+- **Normal** starts with eight zombies and uses the original scaling.
+- **Hard** starts with eight zombies and doubles enemy scaling. Enemy strength and spawn rates ramp up faster after 1,000 kills.
 
 ### Controls
 
@@ -15,19 +19,21 @@ On touch devices, use **Settings → Attack Joystick** to toggle drag aiming. Wi
 
 Avoid the zombies. They follow you, drain your health when they touch you, and arrive more frequently as you defeat more of them. Your run ends when your health reaches zero. The game reports how many zombies you defeated and how long you survived.
 
+After 1,000 kills, regular spawns ramp up to 32 spawn events per second on Easy, 64 on Normal, and 128 on Hard at 10,000 kills. Hordes double those rates, and critter packs can add several zombies per spawn.
+
 ## Chests and upgrades
 
 Each defeated zombie has a 1% chance to drop a chest. Walk over the chest to pause the game and choose one of three randomly selected upgrade cards with double their normal effect. Regular choices are also awarded at score milestones such as 10, 25, 50, and 100.
 
 Upgrades have three rarities: **Common**, **Rare**, and red **Mythic** cards. Common upgrades appear most often, while Mythic upgrades are the least likely. More Projectiles and Ricochet are Mythic. Upgrades can improve damage, attack speed, projectile speed, movement speed, maximum health, health regeneration, life steal, pierce, stored burst charges, simultaneous projectiles, or ricochets. Ricochets are resolved before a projectile uses its remaining pierces.
 
-Stars recharge over time. **Attack Speed** makes them recharge faster, while **Burst** increases how many charged attacks you can save for later.
+Stars recharge over time. **Attack Speed** reduces recharge time to a minimum of 0.001 seconds, while **Burst** increases how many charged attacks you can save for later.
 
 ## Accounts and saved runs
 
 Choose **Log In** on the main menu to sign in or create an account with a username and password. Usernames are case-insensitive. Your username appears in the lower-left corner and you can sign out through **Settings → Account**.
 
-Use **Pause → Save & Exit** to keep your current run. **Continue** resumes the last saved checkpoint. **New Run** and **Restart** discard the current save, and game over clears the checkpoint for the run you lost. Each profile has one save slot.
+Use **Pause → Save & Exit** to keep your current run and its difficulty. **Continue** resumes the last saved checkpoint. Selecting a difficulty for a new run or choosing **Restart** discards the current save, and game over clears the checkpoint for the run you lost. Each profile has one save slot.
 
 When signed in, your personal best and saved run sync to the same account on other devices. Guest scores and saves use the current browser's local storage.
 
