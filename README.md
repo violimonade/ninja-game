@@ -21,9 +21,26 @@ Upgrades have three rarities: **Common**, **Rare**, and red **Mythic** cards. Co
 
 Stars recharge over time. **Attack Speed** makes them recharge faster, while **Burst** increases how many charged attacks you can save for later.
 
-## Best score
+## Accounts and saved runs
 
-Your personal best is the largest number of zombies you have defeated in one run. It is saved in this browser on this device using local storage, and is shown on the start screen the next time you play. It does not sync between browsers or devices. Clearing this site's browser data removes the saved score.
+Choose **Log In** on the main menu to sign in or create an account with a username and password. Usernames are case-insensitive. Your username appears in the lower-left corner and you can sign out through **Settings → Account**.
+
+Use **Pause → Save & Exit** to keep your current run. **Continue** resumes that run and **New Run** starts from the beginning. Each profile has one save slot. Starting a new run keeps the existing checkpoint until you save again.
+
+When signed in, your personal best and saved run sync to the same account on other devices. Guest scores and saves use the current browser's local storage.
+
+### Firebase backend
+
+The game uses the `ninja-head-survival-331311` Firebase project and Realtime Database in `europe-west1`. Firebase Authentication handles the passwords, and the database rules restrict each profile to its authenticated owner. The game maps usernames to internal login addresses. [Firebase password sign-in](https://firebase.google.com/docs/auth/web/password-auth) · [Realtime Database rules](https://firebase.google.com/docs/database/security)
+
+Run these commands from the repository root to deploy changes to sign-in settings or database rules. [Firebase CLI](https://firebase.google.com/docs/cli)
+
+```sh
+npx -y firebase-tools@latest login
+npx -y firebase-tools@latest deploy --only auth,database
+```
+
+To check sync on the hosted game, create an account on one device, start a run, and choose **Pause → Save & Exit**. Sign in with the same username and password on a second device and choose **Continue**. Online checkpoint saves require a connection to Firebase.
 
 ## Install on a phone or tablet
 
@@ -36,7 +53,7 @@ After the first load, the game files are cached for offline play. Installing it 
 
 ## Developer notes
 
-This is a static project: the game, styles, and JavaScript are in `index.html`. GitHub Actions deploys the repository to GitHub Pages when changes are pushed to `main`.
+This is a static project. The game and styles are in `index.html` and the Firebase client is in `accounts.js`. GitHub Actions deploys the repository to GitHub Pages when changes are pushed to `main`.
 
 - Set `APP_VERSION` near the top of the script in `index.html` for each release. It follows **MAJOR.MINOR.PATCH** (for example, `1.0.0` to `1.0.1` for a fix, `1.1.0` for a compatible feature, or `2.0.0` for a breaking change). The version is displayed on the start screen.
 - `manifest.webmanifest` and `icon.svg` provide the installable app details and home screen artwork.

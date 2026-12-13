@@ -123,6 +123,48 @@
 
     .attack-button:active { background: rgba(255, 90, 65, 0.92); }
 
+    .account-dialog {
+      width: min(390px, calc(100vw - 24px));
+      max-height: calc(100dvh - 24px);
+      margin: auto;
+      padding: 24px;
+      border: 2px solid #8b8777;
+      background: #211f1a;
+      color: #f4f0dc;
+      overflow: auto;
+      touch-action: pan-y;
+      box-shadow: 0 18px 40px #0009;
+    }
+
+    .account-dialog::backdrop { background: #000a; }
+    .account-dialog h2 { margin: 0 0 18px; }
+    .account-dialog label { display: block; margin-top: 12px; }
+    .account-dialog input {
+      display: block;
+      width: 100%;
+      margin-top: 6px;
+      padding: 10px 12px;
+      border: 1px solid #8b8777;
+      background: #141412;
+      color: inherit;
+      font: inherit;
+      touch-action: manipulation;
+    }
+
+    .account-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+    .account-dialog button {
+      padding: 9px 14px;
+      border: 1px solid #8b8777;
+      background: #141412;
+      color: inherit;
+      font: bold 16px Arial, sans-serif;
+      touch-action: manipulation;
+    }
+    .account-dialog button.primary { background: #c92f37; border-color: #ffe078; }
+    .account-dialog button:disabled { opacity: 0.5; }
+    #account-message { color: #ffe078; }
+    #account-message:empty { display: none; }
+
     @media (pointer: coarse) {
       .touch-controls { display: flex; }
     }
@@ -145,10 +187,31 @@
     </div>
   </main>
 
+  <dialog class="account-dialog" id="account-dialog" aria-labelledby="account-title">
+    <h2 id="account-title">Account</h2>
+    <form id="account-form">
+      <label>Username <input id="account-username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="24" required autofocus></label>
+      <label>Password <input id="account-password" type="password" autocomplete="current-password" required></label>
+      <div class="account-actions">
+        <button class="primary" type="submit" value="login">Log in</button>
+        <button type="submit" value="create">Create account</button>
+      </div>
+    </form>
+    <section id="account-profile" hidden>
+      <p id="account-name"></p>
+      <button id="account-logout" type="button">Log out</button>
+    </section>
+    <p id="account-message" role="status" aria-live="polite"></p>
+    <div class="account-actions"><button id="account-close" type="button">Close</button></div>
+  </dialog>
+
+  <script src="./accounts.js"></script>
   <script>
     // Update this single value for each release, following MAJOR.MINOR.PATCH.
-    const APP_VERSION = "0.7.2";
+    const APP_VERSION = "0.8.0";
     const HIGH_SCORE_KEY = "ninja-head-survival-high-score";
+    const SAVED_RUN_KEY = "ninja-head-survival-run";
+    const RUN_SAVE_VERSION = 1;
     const SETTINGS_KEY = "ninja-head-survival-settings";
     const CHEST_DROP_CHANCE = 0.01;
     const FLESH_DROP_CHANCE = 0.05;
@@ -172,7 +235,8 @@
     const MAX_ZOMBIE_SLOWNESS = 0.95;
     const FINAL_SHOUT_HEALTH_THRESHOLD = 0.15;
     const FINAL_SHOUT_COOLDOWN = 30;
-    const FINAL_SHOUT_RADIUS = 190;
+    const FINAL_SHOUT_RADIUS = 380;
+    const FINAL_SHOUT_EFFECT_DURATION = 0.6;
     const DEFENDER_ACTIVE_TIME = 10;
     const DEFENDER_REST_TIME = 5;
     const DEFENDER_TRANSITION_TIME = 0.4;
@@ -231,6 +295,14 @@
     const joystick = document.getElementById("joystick");
     const joystickKnob = document.getElementById("joystickKnob");
     const attackButton = document.getElementById("attackButton");
+    const accountDialog = document.getElementById("account-dialog");
+    const accountForm = document.getElementById("account-form");
+    const accountUsername = document.getElementById("account-username");
+    const accountPassword = document.getElementById("account-password");
+    const accountProfile = document.getElementById("account-profile");
+    const accountName = document.getElementById("account-name");
+    const accountLogout = document.getElementById("account-logout");
+    const accountMessage = document.getElementById("account-message");
 
     const WIDTH = canvas.width;
     const HEIGHT = canvas.height;
@@ -272,10 +344,25 @@
     let killCount = 0;
     let shakeTime = 0;
     let highScore = loadHighScore();
+    let guestCheckpoint = loadGuestCheckpoint();
+    let resumedCheckpoint = null;
+    let accountClient = null;
+    let accountUser = null;
+    let accountProgress = null;
+    let accountProgressError = "";
+    let accountStarting = false;
+    let accountBusy = false;
+    let accountStartupError = "";
+    let savingRun = false;
+    let pauseMessage = "";
+    let mainMenuMessage = "";
+    const pendingBestScores = new Map();
+    const bestScoresSyncing = new Set();
     let settings = loadSettings();
     const touchMove = { x: 0, y: 0 };
     const menuButtons = [];
     const upgradeCards = [];
+    const PAUSE_MENU_LABELS = ["RESUME", "SAVE & EXIT", "RESTART", "SETTINGS", "MAIN MENU"];
     const pauseButtons = [];
     const hudPauseButton = { x: WIDTH / 2 - 66, y: 20, width: 132, height: 42 };
     const upgradeRerollButton = { x: WIDTH / 2 - 150, y: 650, width: 300, height: 58 };
@@ -316,9 +403,9 @@
       return sprite;
     }
 
-    function loadHighScore() {
+    function loadHighScore(key = HIGH_SCORE_KEY) {
       try {
-        const saved = Number.parseInt(localStorage.getItem(HIGH_SCORE_KEY), 10);
+        const saved = Number.parseInt(localStorage.getItem(key), 10);
         return Number.isFinite(saved) && saved >= 0 ? saved : 0;
       } catch (error) {
         return 0;
@@ -326,6 +413,15 @@
     }
 
     function saveHighScore() {
+      if (accountUser) {
+        const uid = accountUser.uid;
+        const key = `${HIGH_SCORE_KEY}:${uid}`;
+        if (killCount <= displayedHighScore()) return;
+        pendingBestScores.set(uid, killCount);
+        try { localStorage.setItem(key, String(killCount)); } catch (error) { /* Keep the score in memory. */ }
+        syncPendingHighScore();
+        return;
+      }
       if (killCount <= highScore) return;
       highScore = killCount;
       try {
@@ -333,6 +429,102 @@
       } catch (error) {
         // The game remains playable when browser storage is disabled or full.
       }
+    }
+
+    function displayedHighScore() {
+      if (!accountUser) return highScore;
+      return Math.max(accountProgress?.highScore || 0, pendingBestScores.get(accountUser.uid) || 0);
+    }
+
+    async function syncPendingHighScore() {
+      const uid = accountUser?.uid;
+      const score = pendingBestScores.get(uid) || 0;
+      if (!uid || !accountClient?.connected || !accountProgress ||
+          score <= (accountProgress.highScore || 0) || bestScoresSyncing.has(uid)) return;
+
+      bestScoresSyncing.add(uid);
+      try {
+        await accountClient.updateProgress(uid, current => ({
+          ...current, highScore: Math.max(current.highScore || 0, score)
+        }));
+      } catch (error) {
+        // A later connection or completed run can retry the locally stored best.
+      } finally {
+        bestScoresSyncing.delete(uid);
+      }
+      if (pendingBestScores.get(uid) > score) syncPendingHighScore();
+    }
+
+    function readCheckpoint(value) {
+      return typeof value?.revision === "string" && typeof value.data === "string" &&
+        value.data.length <= MAX_SAVED_RUN_SIZE ? value : null;
+    }
+
+    function loadGuestCheckpoint() {
+      try {
+        return readCheckpoint(JSON.parse(localStorage.getItem(SAVED_RUN_KEY)));
+      } catch (error) {
+        return null;
+      }
+    }
+
+    function currentCheckpoint() {
+      return accountUser ? readCheckpoint(accountProgress?.checkpoint) : guestCheckpoint;
+    }
+
+    function renderAccountDialog() {
+      accountForm.hidden = Boolean(accountUser);
+      accountProfile.hidden = !accountUser;
+      accountName.textContent = accountUser ? `Signed in as ${accountUser.name}` : "";
+      for (const input of accountForm.elements) input.disabled = accountBusy || !accountClient;
+      accountLogout.disabled = accountBusy;
+    }
+
+    async function initializeAccounts() {
+      if (accountClient || accountStarting) return;
+      if (!cloudAccountsConfigured()) {
+        accountStartupError = "Online accounts haven't been configured for this copy of the game.";
+      } else if (location.protocol === "file:") {
+        accountStartupError = "Open the hosted game to sign in.";
+      } else {
+        accountStarting = true;
+        accountStartupError = "";
+        if (accountDialog.open) accountMessage.textContent = "Connecting to accounts…";
+        try {
+          accountClient = await connectCloudAccounts({
+            onUser(user) {
+              accountUser = user;
+              accountProgress = null;
+              accountProgressError = "";
+              menuSelection = 0;
+              if (user && !pendingBestScores.has(user.uid)) {
+                pendingBestScores.set(user.uid, loadHighScore(`${HIGH_SCORE_KEY}:${user.uid}`));
+              }
+              renderAccountDialog();
+            },
+            onProgress(progress) {
+              accountProgress = progress;
+              accountProgressError = progress === null ? "Couldn't load your cloud saves. Check Firebase database access." : "";
+              syncPendingHighScore();
+            },
+            onConnection: syncPendingHighScore
+          });
+          syncPendingHighScore();
+        } catch (error) {
+          accountStartupError = "Couldn't connect to accounts. Check your connection and try again.";
+        } finally {
+          accountStarting = false;
+        }
+      }
+      renderAccountDialog();
+      if (accountDialog.open && !accountBusy) accountMessage.textContent = accountStartupError;
+    }
+
+    function openAccountDialog() {
+      accountMessage.textContent = accountStarting ? "Connecting to accounts…" : accountStartupError;
+      renderAccountDialog();
+      accountDialog.showModal();
+      initializeAccounts();
     }
 
     function loadSettings() {
@@ -859,7 +1051,8 @@
 
       drawBody(tints) {
         ctx.save();
-        ctx.scale(this.facing, 1);
+        // The Defender artwork faces left at its original orientation.
+        ctx.scale(-this.facing, 1);
         if (defenderZombieSprite.complete && defenderZombieSprite.naturalWidth > 0) {
           this.drawSprite(defenderZombieSprite, tints);
         } else {
@@ -873,9 +1066,10 @@
         if (batonSprite.complete && batonSprite.naturalWidth > 0) {
           const height = 35;
           const width = height * batonSprite.naturalWidth / batonSprite.naturalHeight;
-          ctx.translate(18, 10);
           const progress = 1 - this.swingTime / DEFENDER_BATON_SWING_TIME;
-          ctx.rotate(Math.sin(Math.PI * progress) * 1.65);
+          const swing = Math.sin(Math.PI * progress);
+          ctx.translate(18 - swing * 14, 10);
+          ctx.rotate(-swing * 1.65);
           // Place the painted grip on the rotation pivot.
           ctx.drawImage(batonSprite, -width * 0.14, -height * 0.86, width, height);
         }
@@ -953,7 +1147,7 @@
         const encounterMultiplier = 20 + 10 * bossesDefeated;
         this.maxHealth *= encounterMultiplier;
         this.health = this.maxHealth;
-        this.attackDamage *= 10 + 10 * bossesDefeated;
+        this.attackDamage *= 5 + 5 * bossesDefeated;
         this.damageReduction = Math.min(0.95, 0.75 + 0.05 * bossesDefeated);
         this.attackCooldown *= Math.max(0.5, 3 - 0.05 * bossesDefeated);
         this.attackTimer = 0.6;
@@ -998,7 +1192,7 @@
             this.phase = "jumpRecovery";
             this.phaseTime = 0;
             this.attackTimer = this.attackCooldown;
-            this.impact(target, this.jumpRadius, this.attackDamage * 2);
+            this.impact(target, this.jumpRadius, this.attackDamage);
             for (let i = 0; i < 10; i++) fireEnergyBall(this, FULL_CIRCLE * i / 10, this.radius);
           }
         } else if (this.phase === "jumpRecovery" && this.phaseTime >= BOSS_JUMP_RECOVERY) {
@@ -1668,7 +1862,7 @@
       return x >= -margin && x <= WIDTH + margin && y >= -margin && y <= HEIGHT + margin;
     }
 
-    function startGame() {
+    function resetRun() {
       player = new Player();
       zombies = [];
       stars = [];
@@ -1696,10 +1890,147 @@
       bossesDefeated = 0;
       survivalTime = 0;
       killCount = 0;
-      setState("playing");
+      shakeTime = 0;
+      resumedCheckpoint = null;
+      pauseMessage = "";
+      mainMenuMessage = "";
+    }
 
+    function startGame() {
+      resetRun();
       for (let i = 0; i < 8; i++) {
         spawnZombie();
+      }
+      setState("playing");
+    }
+
+    function createCheckpoint() {
+      const data = JSON.stringify({
+        version: RUN_SAVE_VERSION,
+        player: { ...player, defenders: player.defenders.map(star => ({ ...star, contacts: [...star.contacts] })) },
+        zombies,
+        stars: stars.map(star => ({ ...star, hitZombieIds: [...star.hitZombieIds] })),
+        energyBalls, chests, consumables, arenaEvent, defeatedBosses,
+        pendingExplosions: pendingExplosions.map(({ x, y }) => ({ x, y })),
+        queuedEvents, variantCountdowns, nextZombieId, nextUpgradeScore, pendingScoreUpgrades,
+        bossesDefeated, spawnProgress, survivalTime, killCount
+      });
+      if (data.length > MAX_SAVED_RUN_SIZE) throw new Error("This run has too many active objects to save. Try again after clearing some enemies.");
+      const revision = crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)),
+        byte => byte.toString(16).padStart(2, "0")).join("");
+      return { revision, data };
+    }
+
+    function restoreEntity(type, data) {
+      if (!data || !Number.isFinite(data.x) || !Number.isFinite(data.y)) throw new Error("Invalid saved entity.");
+      const entity = Object.create(type.prototype);
+      for (const [key, value] of Object.entries(data)) {
+        if (!(key in type.prototype)) entity[key] = value;
+      }
+      return entity;
+    }
+
+    function restoreZombie(data) {
+      if (data.type === "boss") return restoreEntity(BossZombie, data);
+      if (data.type === "defender") return restoreEntity(DefenderZombie, data);
+      if (data.type === "dasher" || data.type === "shootingDasher") return restoreEntity(DashingZombie, data);
+      return restoreEntity(Zombie, data);
+    }
+
+    function continueSavedRun() {
+      const checkpoint = currentCheckpoint();
+      if (!checkpoint) return;
+      try {
+        const run = JSON.parse(checkpoint.data);
+        if (run.version !== RUN_SAVE_VERSION || !(run.player.health > 0) ||
+            !Number.isFinite(run.player.maxHealth) || !Number.isSafeInteger(run.killCount) ||
+            !Number.isFinite(run.survivalTime) || !Number.isFinite(run.nextUpgradeScore)) {
+          throw new Error("Unsupported saved run.");
+        }
+        const restoredPlayer = restoreEntity(Player, run.player);
+        restoredPlayer.defenders = run.player.defenders.map(star => ({ ...star, contacts: new Set(star.contacts) }));
+        const restoredZombies = run.zombies.map(restoreZombie);
+        const restoredStars = run.stars.map(data => {
+          const star = restoreEntity(ThrowingStar, data);
+          star.hitZombieIds = new Set(data.hitZombieIds);
+          return star;
+        });
+        const restoredEnergy = run.energyBalls.map(data => restoreEntity(EnergyBall, data));
+        const restoredChests = run.chests.map(data => restoreEntity(Chest, data));
+        const restoredConsumables = run.consumables.map(data => restoreEntity(RottenFlesh, data));
+        const restoredDefeated = run.defeatedBosses.map(restoreZombie);
+        const activeEvent = run.arenaEvent;
+        if (activeEvent?.type === "boss") {
+          activeEvent.boss = restoredZombies.find(zombie => zombie.id === activeEvent.boss.id) || restoreZombie(activeEvent.boss);
+        }
+        if (!Array.isArray(run.queuedEvents) || !Array.isArray(run.pendingExplosions)) throw new Error("Invalid saved events.");
+
+        resetRun();
+        player = restoredPlayer;
+        zombies = restoredZombies;
+        stars = restoredStars;
+        energyBalls = restoredEnergy;
+        chests = restoredChests;
+        consumables = restoredConsumables;
+        defeatedBosses = restoredDefeated;
+        arenaEvent = activeEvent;
+        ({ pendingExplosions, queuedEvents, variantCountdowns, nextZombieId, nextUpgradeScore,
+          pendingScoreUpgrades, bossesDefeated, spawnProgress, survivalTime, killCount } = run);
+        resumedCheckpoint = { uid: accountUser?.uid, revision: checkpoint.revision };
+        setState("playing");
+      } catch (error) {
+        mainMenuMessage = "This saved run couldn't be loaded. You can start a new run.";
+      }
+    }
+
+    async function saveAndExit() {
+      if (savingRun) return;
+      savingRun = true;
+      pauseMessage = "Saving run…";
+      try {
+        const checkpoint = createCheckpoint();
+        const user = accountUser;
+        if (user) {
+          if (accountProgressError) throw new Error(accountProgressError);
+          if (!accountClient.connected) throw new Error("Connect to the internet to save to your account.");
+          if (!accountProgress) throw new Error("Wait for your account to finish syncing.");
+          const score = Math.max(killCount, displayedHighScore());
+          const progress = await accountClient.updateProgress(user.uid, current => ({
+            highScore: Math.max(current.highScore || 0, score), checkpoint
+          }));
+          if (accountUser?.uid === user.uid) accountProgress = progress;
+        } else {
+          localStorage.setItem(SAVED_RUN_KEY, JSON.stringify(checkpoint));
+          guestCheckpoint = checkpoint;
+          saveHighScore();
+        }
+        menuSelection = 0;
+        mainMenuMessage = "";
+        pauseMessage = "";
+        setState("menu");
+      } catch (error) {
+        pauseMessage = error.message || "Couldn't save the run. Try again.";
+      } finally {
+        savingRun = false;
+      }
+    }
+
+    function clearFinishedCheckpoint() {
+      const finished = resumedCheckpoint;
+      resumedCheckpoint = null;
+      if (!finished || finished.uid !== accountUser?.uid) return;
+      if (finished.uid) {
+        const score = killCount;
+        accountClient.updateProgress(finished.uid, current => current.checkpoint?.revision === finished.revision
+          ? { highScore: Math.max(current.highScore || 0, score) }
+          : undefined).catch(() => {});
+      } else if (loadGuestCheckpoint()?.revision === finished.revision) {
+        try {
+          localStorage.removeItem(SAVED_RUN_KEY);
+          guestCheckpoint = null;
+        } catch (error) {
+          // Keep the checkpoint available if browser storage cannot be changed.
+        }
       }
     }
 
@@ -2038,8 +2369,9 @@
       pendingExplosions.length = 0;
     }
 
-    function explode({ x, y }, radius, damage, knockback = 0) {
-      explosionEffects.push({ x, y, radius, life: EXPLOSION_DURATION });
+    function explode({ x, y }, radius, damage, { knockback = 0, finalShout = false } = {}) {
+      const duration = finalShout ? FINAL_SHOUT_EFFECT_DURATION : EXPLOSION_DURATION;
+      explosionEffects.push({ x, y, radius, life: duration, duration, finalShout });
       for (const zombie of zombies) {
         if (zombie.dead) continue;
         const dx = zombie.x - x;
@@ -2084,7 +2416,7 @@
       const shoutThreshold = player.maxHealth * FINAL_SHOUT_HEALTH_THRESHOLD;
       if (player.finalShoutReady && previousHealth >= shoutThreshold && player.health < shoutThreshold) {
         player.finalShoutCooldown = FINAL_SHOUT_COOLDOWN;
-        explode(player, FINAL_SHOUT_RADIUS, player.damage * 2, player.knockback * 5);
+        explode(player, FINAL_SHOUT_RADIUS, player.damage * 2, { knockback: player.knockback * 10, finalShout: true });
         if (settings.screenShake) shakeTime = Math.max(shakeTime, 0.18);
       }
     }
@@ -2264,6 +2596,10 @@
     }
 
     function update(dt) {
+      if (state === "playing" || state === "gameover") {
+        for (const effect of explosionEffects) effect.life -= dt;
+        explosionEffects = explosionEffects.filter(effect => effect.life > 0);
+      }
       if (state !== "playing") return;
 
       survivalTime += dt;
@@ -2286,21 +2622,21 @@
       bloodParticles = bloodParticles.filter(particle => particle.life > 0);
       for (const particle of effectParticles) particle.update(dt);
       effectParticles = effectParticles.filter(particle => particle.life > 0);
-      for (const effect of explosionEffects) effect.life -= dt;
-      explosionEffects = explosionEffects.filter(effect => effect.life > 0);
       for (const text of combatTexts) text.update(dt);
       combatTexts = combatTexts.filter(text => text.life > 0);
 
       for (const chest of chests) chest.update(dt);
       for (const consumable of consumables) consumable.update(dt);
 
-      const collectedConsumable = consumables.find(consumable =>
-        Math.hypot(consumable.x - player.x, consumable.y - player.y) < consumable.radius + player.radius
-      );
-      if (collectedConsumable) {
-        consumables = consumables.filter(consumable => consumable !== collectedConsumable);
-        player.health = Math.min(player.maxHealth, player.health + player.consumableHealing);
-        spawnBlood(player.x, player.y, 10, "#80bd54");
+      if (player.health < player.maxHealth) {
+        const consumableIndex = consumables.findIndex(consumable =>
+          Math.hypot(consumable.x - player.x, consumable.y - player.y) < consumable.radius + player.radius
+        );
+        if (consumableIndex >= 0) {
+          consumables.splice(consumableIndex, 1);
+          player.health = Math.min(player.maxHealth, player.health + player.consumableHealing);
+          spawnBlood(player.x, player.y, 10, "#80bd54");
+        }
       }
 
       const collectedChest = chests.find(chest =>
@@ -2372,6 +2708,7 @@
       if (player.health <= 0) {
         player.health = 0;
         saveHighScore();
+        clearFinishedCheckpoint();
         setState("gameover");
         return;
       }
@@ -2545,6 +2882,15 @@
       return { x, y, width, height };
     }
 
+    function mainMenuOptions() {
+      const options = [];
+      if (currentCheckpoint()) options.push({ action: "continue", label: "CONTINUE" });
+      options.push({ action: "play", label: options.length > 0 ? "NEW RUN" : "PLAY" });
+      if (!accountUser) options.push({ action: "login", label: "LOG IN" });
+      options.push({ action: "settings", label: "SETTINGS" }, { action: "quit", label: "QUIT" });
+      return options;
+    }
+
     function drawMainMenu() {
       drawBackground();
 
@@ -2562,20 +2908,33 @@
       ctx.fillText("SURVIVE  •  UPGRADE  •  MASTER THE SHURIKEN", WIDTH / 2, 313);
 
       menuButtons.length = 0;
-      const labels = ["PLAY", "SETTINGS", "QUIT"];
-      for (let i = 0; i < labels.length; i++) {
-        menuButtons.push(drawMenuButton(labels[i], WIDTH / 2 - 170, 365 + i * 92, 340, 66, menuSelection === i));
+      const options = mainMenuOptions();
+      menuSelection = Math.min(menuSelection, options.length - 1);
+      for (const [index, { action, label }] of options.entries()) {
+        const button = drawMenuButton(label, WIDTH / 2 - 170, 346 + index * 62, 340, 52, menuSelection === index);
+        menuButtons.push({ ...button, action });
       }
 
+      const menuMessage = mainMenuMessage || accountProgressError;
+      if (menuMessage) {
+        ctx.fillStyle = "#ffe078";
+        ctx.font = "17px Arial";
+        ctx.fillText(menuMessage, WIDTH / 2, 666);
+      }
       ctx.fillStyle = "#d8d4c3";
       ctx.font = "20px Arial";
-      ctx.fillText(`Personal best: ${highScore} zombies`, WIDTH / 2, 678);
+      ctx.fillText(`Personal best: ${displayedHighScore()} zombies`, WIDTH / 2, 694);
       ctx.font = "17px Arial";
       ctx.fillText("Use ↑ ↓ and Enter, or click an option", WIDTH / 2, 713);
       ctx.fillStyle = "#b8b5a7";
       ctx.font = "16px Arial";
       ctx.fillText(`Version ${APP_VERSION}`, WIDTH / 2, 755);
       ctx.textAlign = "left";
+      if (accountUser) {
+        ctx.font = "bold 18px Arial";
+        ctx.fillStyle = "#ffe078";
+        ctx.fillText(accountUser.name, 28, 755);
+      }
     }
 
     function drawSettingsScreen() {
@@ -2591,10 +2950,11 @@
       const options = [
         `SCREEN SHAKE: ${settings.screenShake ? "ON" : "OFF"}`,
         `PARTICLES: ${settings.particles ? "ON" : "OFF"}`,
+        "ACCOUNT",
         "BACK"
       ];
       for (let i = 0; i < options.length; i++) {
-        menuButtons.push(drawMenuButton(options[i], WIDTH / 2 - 230, 245 + i * 100, 460, 72, settingsSelection === i));
+        menuButtons.push(drawMenuButton(options[i], WIDTH / 2 - 230, 217 + i * 88, 460, 68, settingsSelection === i));
       }
       ctx.fillStyle = "#b8b5a7";
       ctx.font = "19px Arial";
@@ -2672,13 +3032,13 @@
       }
 
       pauseButtons.length = 0;
-      const labels = ["RESUME", "SETTINGS", "MAIN MENU"];
-      for (let i = 0; i < labels.length; i++) {
-        pauseButtons.push(drawMenuButton(labels[i], 810, 245 + i * 105, 300, 70, pauseSelection === i));
+      for (const [index, label] of PAUSE_MENU_LABELS.entries()) {
+        pauseButtons.push(drawMenuButton(label, 810, 197 + index * 78, 300, 64, pauseSelection === index));
       }
       ctx.fillStyle = "#aaa695";
       ctx.font = "17px Arial";
-      ctx.fillText("Press Escape to resume", 960, 600);
+      if (pauseMessage) wrapText(pauseMessage, 960, 610, 300, 22);
+      else ctx.fillText("Press Escape to resume", 960, 610);
       ctx.textAlign = "left";
     }
 
@@ -2822,6 +3182,9 @@
 
       for (const star of stars) star.draw();
       for (const zombie of zombies) zombie.draw();
+      for (const effect of explosionEffects) {
+        if (effect.finalShout) drawExplosion(effect);
+      }
       if (player) player.draw();
 
       ctx.fillStyle = "rgba(0, 0, 0, 0.72)";
@@ -2837,7 +3200,7 @@
       ctx.fillText(`You survived ${Math.floor(survivalTime)} seconds`, WIDTH / 2, 395);
       ctx.fillText(`Zombies defeated: ${killCount}`, WIDTH / 2, 438);
       ctx.font = "24px Arial";
-      ctx.fillText(`Personal best: ${highScore} zombies defeated`, WIDTH / 2, 482);
+      ctx.fillText(`Personal best: ${Math.max(killCount, displayedHighScore())} zombies defeated`, WIDTH / 2, 482);
 
       ctx.fillStyle = "#d73535";
       ctx.font = "32px Arial";
@@ -2878,6 +3241,69 @@
       ctx.arc(8, 2, 3, 0, Math.PI * 2);
       ctx.fill();
 
+      ctx.restore();
+    }
+
+    function drawExplosion(effect) {
+      const progress = 1 - effect.life / effect.duration;
+      const fade = 1 - progress;
+      if (effect.finalShout) {
+        drawFinalShoutExplosion(effect, fade);
+        return;
+      }
+
+      ctx.beginPath();
+      ctx.arc(effect.x, effect.y, effect.radius * (0.25 + 0.75 * progress), 0, FULL_CIRCLE);
+      ctx.fillStyle = `rgba(235, 89, 39, ${0.2 * fade})`;
+      ctx.strokeStyle = `rgba(255, 170, 72, ${0.9 * fade})`;
+      ctx.lineWidth = 3;
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    function drawFinalShoutExplosion({ x, y, radius }, fade) {
+      const waveRadius = radius * (1 - 0.88 * fade ** 2);
+      ctx.save();
+      ctx.translate(x, y);
+
+      const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, waveRadius);
+      glow.addColorStop(0, `rgba(212, 255, 163, ${0.35 * fade})`);
+      glow.addColorStop(0.65, `rgba(54, 222, 90, ${0.06 * fade})`);
+      glow.addColorStop(1, `rgba(91, 255, 116, ${0.23 * fade})`);
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(0, 0, waveRadius, 0, FULL_CIRCLE);
+      ctx.fill();
+
+      ctx.strokeStyle = `rgba(181, 255, 146, ${fade})`;
+      ctx.shadowColor = "#45ff68";
+      ctx.shadowBlur = 20;
+      ctx.lineWidth = 2 + 5 * fade;
+      ctx.stroke();
+
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = `rgba(72, 255, 143, ${0.8 * fade})`;
+      ctx.lineWidth = 3;
+      ctx.setLineDash([12, 8]);
+      ctx.beginPath();
+      ctx.arc(0, 0, waveRadius * 0.8, 0, FULL_CIRCLE);
+      ctx.stroke();
+
+      ctx.setLineDash([]);
+      ctx.lineCap = "round";
+      ctx.strokeStyle = `rgba(222, 255, 164, ${0.95 * fade})`;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      for (let i = 0; i < 20; i++) {
+        const angle = FULL_CIRCLE * i / 20 + i % 3 * 0.06;
+        const end = waveRadius * (0.78 + (i % 5) * 0.04);
+        const start = Math.max(0, end - (8 + (i % 4) * 7) * fade);
+        const dx = Math.cos(angle);
+        const dy = Math.sin(angle);
+        ctx.moveTo(dx * start, dy * start);
+        ctx.lineTo(dx * end, dy * end);
+      }
+      ctx.stroke();
       ctx.restore();
     }
 
@@ -2932,16 +3358,7 @@
         zombie.draw();
       }
       for (const ball of energyBalls) ball.draw();
-      for (const effect of explosionEffects) {
-        const progress = 1 - effect.life / EXPLOSION_DURATION;
-        ctx.beginPath();
-        ctx.arc(effect.x, effect.y, effect.radius * (0.25 + 0.75 * progress), 0, FULL_CIRCLE);
-        ctx.fillStyle = `rgba(235, 89, 39, ${0.2 * (1 - progress)})`;
-        ctx.strokeStyle = `rgba(255, 170, 72, ${0.9 * (1 - progress)})`;
-        ctx.lineWidth = 3;
-        ctx.fill();
-        ctx.stroke();
-      }
+      for (const effect of explosionEffects) drawExplosion(effect);
 
       if (arrivingBoss && arenaEvent.warning <= 0.6) {
         arrivingBoss.draw((arenaEvent.warning / 0.6) * (HEIGHT + 95), true);
@@ -2975,14 +3392,17 @@
       requestAnimationFrame(gameLoop);
     }
 
-    function activateMainMenu(index) {
-      if (index === 0) startGame();
-      if (index === 1) {
+    function activateMainMenu(action) {
+      mainMenuMessage = "";
+      if (action === "continue") continueSavedRun();
+      if (action === "play") startGame();
+      if (action === "login") openAccountDialog();
+      if (action === "settings") {
         settingsSelection = 0;
         settingsReturnState = "menu";
         setState("settings");
       }
-      if (index === 2) setState("quit");
+      if (action === "quit") setState("quit");
     }
 
     function activateSetting(index) {
@@ -2995,6 +3415,10 @@
         }
       }
       if (index === 2) {
+        openAccountDialog();
+        return;
+      }
+      if (index === 3) {
         setState(settingsReturnState);
         return;
       }
@@ -3002,19 +3426,27 @@
     }
 
     function activatePauseSelection(index) {
+      if (savingRun) return;
+      pauseMessage = "";
       if (index === 0) setState("playing");
-      if (index === 1) {
+      if (index === 1) saveAndExit();
+      if (index === 2) {
+        saveHighScore();
+        startGame();
+      }
+      if (index === 3) {
         settingsSelection = 0;
         settingsReturnState = "paused";
         setState("settings");
       }
-      if (index === 2) {
+      if (index === 4) {
         saveHighScore();
         setState("menu");
       }
     }
 
     window.addEventListener("keydown", event => {
+      if (accountDialog.open || (state === "paused" && savingRun)) return;
       const key = event.key.toLowerCase();
       keys[key] = true;
 
@@ -3027,24 +3459,28 @@
 
       if (state === "menu" && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
         event.preventDefault();
-        menuSelection = (menuSelection + (event.key === "ArrowDown" ? 1 : 2)) % 3;
+        const count = mainMenuOptions().length;
+        const direction = event.key === "ArrowDown" ? 1 : -1;
+        menuSelection = (menuSelection + direction + count) % count;
         return;
       }
 
       if (state === "settings" && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
         event.preventDefault();
-        settingsSelection = (settingsSelection + (event.key === "ArrowDown" ? 1 : 2)) % 3;
+        settingsSelection = (settingsSelection + (event.key === "ArrowDown" ? 1 : 3)) % 4;
         return;
       }
 
       if (state === "paused" && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
         event.preventDefault();
-        pauseSelection = (pauseSelection + (event.key === "ArrowDown" ? 1 : 2)) % 3;
+        const count = PAUSE_MENU_LABELS.length;
+        const direction = event.key === "ArrowDown" ? 1 : -1;
+        pauseSelection = (pauseSelection + direction + count) % count;
         return;
       }
 
       if (event.key === "Enter") {
-        if (state === "menu") activateMainMenu(menuSelection);
+        if (state === "menu") activateMainMenu(mainMenuOptions()[menuSelection]?.action);
         else if (state === "settings") activateSetting(settingsSelection);
         else if (state === "paused") activatePauseSelection(pauseSelection);
         else if (state === "quit") setState("menu");
@@ -3054,6 +3490,7 @@
       if (event.key === "Escape" || key === "p") {
         if (state === "playing") {
           pauseSelection = 0;
+          pauseMessage = "";
           setState("paused");
         } else if (state === "paused") {
           setState("playing");
@@ -3146,7 +3583,7 @@
         const index = menuButtons.findIndex(button => pointInRect(point, button));
         if (index >= 0) {
           menuSelection = index;
-          activateMainMenu(index);
+          activateMainMenu(menuButtons[index].action);
         }
         return;
       }
@@ -3192,6 +3629,7 @@
       if (event.target.closest && event.target.closest(".touch-controls")) return;
       if (pointInRect(point, hudPauseButton)) {
         pauseSelection = 0;
+        pauseMessage = "";
         setState("paused");
         return;
       }
@@ -3272,6 +3710,37 @@
       resetJoystick();
     });
 
+    async function runAccountAction(message, action) {
+      if (!accountClient || accountBusy) return;
+      accountBusy = true;
+      accountMessage.textContent = message;
+      renderAccountDialog();
+      try {
+        await action();
+        accountDialog.close();
+      } catch (error) {
+        accountMessage.textContent = error.message || "Couldn't complete the account action.";
+      } finally {
+        accountPassword.value = "";
+        accountBusy = false;
+        renderAccountDialog();
+      }
+    }
+
+    accountForm.addEventListener("submit", event => {
+      event.preventDefault();
+      const create = event.submitter?.value === "create";
+      runAccountAction(create ? "Creating account…" : "Signing in…",
+        () => accountClient.signIn(accountUsername.value, accountPassword.value, create));
+    });
+    accountLogout.addEventListener("click", () => runAccountAction("Signing out…", () => accountClient.signOut()));
+    document.getElementById("account-close").addEventListener("click", () => accountDialog.close());
+    accountDialog.addEventListener("close", () => { accountPassword.value = ""; });
+    window.addEventListener("storage", event => {
+      if (event.key === HIGH_SCORE_KEY) highScore = loadHighScore();
+      if (event.key === SAVED_RUN_KEY) guestCheckpoint = loadGuestCheckpoint();
+    });
+
     if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
       window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(() => {}));
     }
@@ -3279,6 +3748,7 @@
     setState("menu");
     drawMainMenu();
     requestAnimationFrame(gameLoop);
+    initializeAccounts();
   </script>
 </body>
 </html>

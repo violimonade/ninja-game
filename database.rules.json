@@ -1,0 +1,27 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "players": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && auth.uid === $uid && newData.exists()",
+        ".validate": "newData.hasChild('highScore')",
+        "highScore": {
+          ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 9007199254740991 && (!data.exists() || newData.val() >= data.val())"
+        },
+        "checkpoint": {
+          ".validate": "newData.hasChildren(['revision', 'data'])",
+          "revision": {
+            ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 48"
+          },
+          "data": {
+            ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 2000000"
+          },
+          "$other": { ".validate": false }
+        },
+        "$other": { ".validate": false }
+      }
+    }
+  }
+}
