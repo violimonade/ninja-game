@@ -25,7 +25,7 @@ Stars recharge over time. **Attack Speed** makes them recharge faster, while **B
 
 Choose **Log In** on the main menu to sign in or create an account with a username and password. Usernames are case-insensitive. Your username appears in the lower-left corner and you can sign out through **Settings → Account**.
 
-Use **Pause → Save & Exit** to keep your current run. **Continue** resumes the last saved checkpoint, and **New Run** starts from the beginning. The checkpoint stays available after game over. Each profile has one save slot, and **Save & Exit** asks before replacing a different run.
+Use **Pause → Save & Exit** to keep your current run. **Continue** resumes the last saved checkpoint. **New Run** and **Restart** discard the current save, and game over clears the checkpoint for the run you lost. Each profile has one save slot.
 
 When signed in, your personal best and saved run sync to the same account on other devices. Guest scores and saves use the current browser's local storage.
 

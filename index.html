@@ -208,9 +208,10 @@
   <script src="./accounts.js"></script>
   <script>
     // Update this single value for each release, following MAJOR.MINOR.PATCH.
-    const APP_VERSION = "0.8.1";
+    const APP_VERSION = "0.8.2";
     const HIGH_SCORE_KEY = "ninja-head-survival-high-score";
     const SAVED_RUN_KEY = "ninja-head-survival-run";
+    const DISCARDED_RUN_KEY = `${SAVED_RUN_KEY}-discarded`;
     const RUN_SAVE_VERSION = 1;
     const SETTINGS_KEY = "ninja-head-survival-settings";
     const CHEST_DROP_CHANCE = 0.01;
@@ -358,6 +359,8 @@
     let mainMenuMessage = "";
     const pendingBestScores = new Map();
     const bestScoresSyncing = new Set();
+    const discardedCheckpoints = new Map();
+    const checkpointDiscardsSyncing = new Set();
     let settings = loadSettings();
     const touchMove = { x: 0, y: 0 };
     const menuButtons = [];
@@ -469,7 +472,52 @@
     }
 
     function currentCheckpoint() {
-      return accountUser ? readCheckpoint(accountProgress?.checkpoint) : guestCheckpoint;
+      if (!accountUser) return guestCheckpoint;
+      const checkpoint = readCheckpoint(accountProgress?.checkpoint);
+      return checkpoint?.revision === discardedCheckpoints.get(accountUser.uid) ? null : checkpoint;
+    }
+
+    function discardCheckpoint({ uid, revision }) {
+      if (!uid) {
+        const saved = loadGuestCheckpoint();
+        if (saved?.revision !== revision) {
+          guestCheckpoint = saved;
+          return;
+        }
+        guestCheckpoint = null;
+        try { localStorage.removeItem(SAVED_RUN_KEY); } catch (error) { /* Hide the checkpoint for this session. */ }
+        return;
+      }
+
+      if (accountUser?.uid === uid && accountProgress && accountProgress.checkpoint?.revision !== revision) return;
+      discardedCheckpoints.set(uid, revision);
+      try { localStorage.setItem(`${DISCARDED_RUN_KEY}:${uid}`, revision); } catch (error) { /* Retry from memory. */ }
+      syncDiscardedCheckpoint();
+    }
+
+    async function syncDiscardedCheckpoint() {
+      const uid = accountUser?.uid;
+      const revision = discardedCheckpoints.get(uid);
+      if (!revision || !accountClient?.connected || accountProgress?.checkpoint?.revision !== revision ||
+          checkpointDiscardsSyncing.has(uid)) return;
+
+      checkpointDiscardsSyncing.add(uid);
+      try {
+        await accountClient.updateProgress(uid, current => {
+          if (current.checkpoint?.revision !== revision) return undefined;
+          return { highScore: current.highScore || 0 };
+        });
+      } catch (error) {
+        // Retry on a later connection or profile update.
+      } finally {
+        checkpointDiscardsSyncing.delete(uid);
+      }
+      if (discardedCheckpoints.get(uid) !== revision) syncDiscardedCheckpoint();
+    }
+
+    function syncAccountProgress() {
+      syncPendingHighScore();
+      syncDiscardedCheckpoint();
     }
 
     function renderAccountDialog() {
@@ -500,16 +548,22 @@
               if (user && !pendingBestScores.has(user.uid)) {
                 pendingBestScores.set(user.uid, loadHighScore(`${HIGH_SCORE_KEY}:${user.uid}`));
               }
+              if (user && !discardedCheckpoints.has(user.uid)) {
+                try {
+                  const revision = localStorage.getItem(`${DISCARDED_RUN_KEY}:${user.uid}`);
+                  if (revision) discardedCheckpoints.set(user.uid, revision);
+                } catch (error) { /* Discards can still sync during this session. */ }
+              }
               renderAccountDialog();
             },
             onProgress(progress) {
               accountProgress = progress;
               accountProgressError = progress === null ? "Couldn't load your cloud saves. Check Firebase database access." : "";
-              syncPendingHighScore();
+              syncAccountProgress();
             },
-            onConnection: syncPendingHighScore
+            onConnection: syncAccountProgress
           });
-          syncPendingHighScore();
+          syncAccountProgress();
         } catch (error) {
           accountStartupError = "Couldn't connect to accounts. Check your connection and try again.";
         } finally {
@@ -1897,6 +1951,8 @@
     }
 
     function startGame() {
+      const saved = accountUser ? currentCheckpoint() : loadGuestCheckpoint();
+      if (saved) discardCheckpoint({ uid: accountUser?.uid, revision: saved.revision });
       resetRun();
       for (let i = 0; i < 8; i++) {
         spawnZombie();
@@ -1995,9 +2051,11 @@
           if (!accountProgress) throw new Error("Wait for your account to finish syncing.");
         }
 
-        const saved = user ? currentCheckpoint() : loadGuestCheckpoint();
+        const saved = user ? readCheckpoint(accountProgress.checkpoint) : loadGuestCheckpoint();
         const savedRevision = saved?.revision;
-        const replacingOtherRun = saved && (resumedCheckpoint?.uid !== user?.uid || resumedCheckpoint?.revision !== savedRevision);
+        const discardedRevision = discardedCheckpoints.get(user?.uid);
+        const replacingOtherRun = saved && savedRevision !== discardedRevision &&
+          (resumedCheckpoint?.uid !== user?.uid || resumedCheckpoint?.revision !== savedRevision);
         if (replacingOtherRun && !window.confirm("Replace your saved run with this one?")) {
           pauseMessage = "";
           return;
@@ -2007,7 +2065,9 @@
         if (user) {
           const score = Math.max(killCount, displayedHighScore());
           const progress = await accountClient.updateProgress(user.uid, current => {
-            if (current.checkpoint?.revision !== savedRevision) return undefined;
+            const revision = current.checkpoint?.revision;
+            const discardCompleted = !current.checkpoint && savedRevision === discardedRevision;
+            if (revision !== savedRevision && !discardCompleted) return undefined;
             return { highScore: Math.max(current.highScore || 0, score), checkpoint };
           });
           if (progress.checkpoint?.revision !== checkpoint.revision) {
@@ -2707,6 +2767,7 @@
       if (player.health <= 0) {
         player.health = 0;
         saveHighScore();
+        if (resumedCheckpoint) discardCheckpoint(resumedCheckpoint);
         setState("gameover");
         return;
       }
@@ -3393,7 +3454,13 @@
     function activateMainMenu(action) {
       mainMenuMessage = "";
       if (action === "continue") continueSavedRun();
-      if (action === "play") startGame();
+      if (action === "play") {
+        if (accountUser && !accountProgress) {
+          mainMenuMessage = accountProgressError || "Wait for your saved run to finish syncing.";
+        } else {
+          startGame();
+        }
+      }
       if (action === "login") openAccountDialog();
       if (action === "settings") {
         settingsSelection = 0;
@@ -3737,6 +3804,11 @@
     window.addEventListener("storage", event => {
       if (event.key === HIGH_SCORE_KEY) highScore = loadHighScore();
       if (event.key === SAVED_RUN_KEY) guestCheckpoint = loadGuestCheckpoint();
+      const uid = accountUser?.uid;
+      if (uid && event.key === `${DISCARDED_RUN_KEY}:${uid}` && event.newValue) {
+        discardedCheckpoints.set(uid, event.newValue);
+        syncDiscardedCheckpoint();
+      }
     });
 
     if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
