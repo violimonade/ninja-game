@@ -35,7 +35,7 @@ Choose **Log In** on the main menu to sign in or create an account with a userna
 
 Use **Pause → Save & Exit** to keep your current run and its difficulty. **Continue** resumes the last saved checkpoint. Selecting a difficulty for a new run or choosing **Restart** discards the current save, and game over clears the checkpoint for the run you lost. Each profile has one save slot.
 
-When signed in, your personal best and saved run sync to the same account on other devices. Guest scores and saves use the current browser's local storage.
+The main menu shows a personal best for each difficulty. Existing personal bests appear under **Normal**. When signed in, your personal bests and saved run sync to the same account on other devices. Guest scores and saves use the current browser's local storage.
 
 ### Firebase backend
 
@@ -66,7 +66,7 @@ This is a static project. The game and styles are in `index.html` and the Fireba
 - Set `APP_VERSION` near the top of the script in `index.html` for each release. It follows **MAJOR.MINOR.PATCH** (for example, `1.0.0` to `1.0.1` for a fix, `1.1.0` for a compatible feature, or `2.0.0` for a breaking change). The version is displayed on the start screen.
 - `manifest.webmanifest` and `icon.svg` provide the installable app details and home screen artwork.
 - `sw.js` caches the app shell and uses the network when available, with a cached page as an offline fallback.
-- The high score key is `ninja-head-survival-high-score` in the browser's local storage.
+- The Normal high score uses `ninja-head-survival-high-score` in browser storage. Easy and Hard add `-easy` and `-hard` to the key. Account scores also include the user ID.
 
 ## License
 

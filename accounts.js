@@ -46,7 +46,7 @@ function accountErrorMessage(error) {
   }
 }
 
-async function connectCloudAccounts({ onUser, onProgress, onConnection }) {
+async function connectCloudAccounts({ onUser, onProgress, onDifficultyScores, onConnection }) {
   const sdk = "https://www.gstatic.com/firebasejs/13.4.0";
   const [app, authSdk, database] = await Promise.all([
     import(`${sdk}/firebase-app.js`),
@@ -57,8 +57,27 @@ async function connectCloudAccounts({ onUser, onProgress, onConnection }) {
   const auth = authSdk.getAuth(firebase);
   const db = database.getDatabase(firebase);
   const profileRef = uid => database.ref(db, `players/${uid}`);
+  const difficultyScoresRef = uid => database.ref(db, `difficultyScores/${uid}`);
   let stopWatchingProfile = () => {};
+  let stopWatchingDifficultyScores = () => {};
   let connected = false;
+
+  async function updateAccountData(uid, reference, update) {
+    if (!connected || auth.currentUser?.uid !== uid) {
+      throw new Error("Connect to your account to save progress.");
+    }
+    const transaction = database.runTransaction(reference, update, { applyLocally: false });
+    let timeout;
+    try {
+      const deadline = new Promise((_, reject) => {
+        timeout = setTimeout(() => reject(new Error("The server hasn't confirmed the save. Try again.")), 10000);
+      });
+      const result = await Promise.race([transaction, deadline]);
+      return result.snapshot.val();
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
 
   database.onValue(database.ref(db, ".info/connected"), snapshot => {
     connected = snapshot.val() === true;
@@ -66,6 +85,7 @@ async function connectCloudAccounts({ onUser, onProgress, onConnection }) {
   });
   authSdk.onAuthStateChanged(auth, user => {
     stopWatchingProfile();
+    stopWatchingDifficultyScores();
     onUser(user ? { uid: user.uid, name: user.email.split("@")[0] } : null);
     if (!user) return;
     const uid = user.uid;
@@ -74,6 +94,13 @@ async function connectCloudAccounts({ onUser, onProgress, onConnection }) {
     }, () => {
       if (auth.currentUser?.uid === uid) onProgress(null);
     });
+    if (onDifficultyScores) {
+      stopWatchingDifficultyScores = database.onValue(difficultyScoresRef(uid), snapshot => {
+        if (auth.currentUser?.uid === uid) onDifficultyScores(snapshot.val() || {});
+      }, () => {
+        if (auth.currentUser?.uid === uid) onDifficultyScores(null);
+      });
+    }
   });
 
   return {
@@ -89,22 +116,11 @@ async function connectCloudAccounts({ onUser, onProgress, onConnection }) {
     },
     signOut() { return authSdk.signOut(auth); },
     async updateProgress(uid, update) {
-      if (!connected || auth.currentUser?.uid !== uid) {
-        throw new Error("Connect to your account to save progress.");
-      }
-      const transaction = database.runTransaction(profileRef(uid), current => update(current || {}), {
-        applyLocally: false
-      });
-      let timeout;
-      try {
-        const deadline = new Promise((_, reject) => {
-          timeout = setTimeout(() => reject(new Error("The server hasn't confirmed the save. Try again.")), 10000);
-        });
-        const result = await Promise.race([transaction, deadline]);
-        return result.snapshot.val() || {};
-      } finally {
-        clearTimeout(timeout);
-      }
+      return await updateAccountData(uid, profileRef(uid), current => update(current || {})) || {};
+    },
+    updateDifficultyHighScore(uid, mode, score) {
+      const scoreRef = database.child(difficultyScoresRef(uid), mode);
+      return updateAccountData(uid, scoreRef, current => Math.max(current || 0, score));
     }
   };
 }
