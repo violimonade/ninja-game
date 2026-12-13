@@ -831,15 +831,15 @@
         const variant = ZOMBIE_VARIANTS[type];
         this.radius = variant?.radius ?? 25;
         const scoreStrength = killCount;
-        this.speed = (54 + Math.random() * 22) * (1 + Math.min(0.5, scoreStrength * 0.003)) * (variant?.speed ?? 1);
+        this.speed = (54 + Math.random() * 22) * (1 + Math.min(3, scoreStrength * 0.003)) * (variant?.speed ?? 1);
         this.maxHealth = (2 + scoreStrength * 0.04) * (variant?.health ?? 1);
         this.health = this.maxHealth;
         this.baseAttackDamage = 1 + Math.floor(scoreStrength / 50) * 0.25;
         this.attackDamage = this.baseAttackDamage * (variant?.damage ?? 1);
-        this.attackCooldown = Math.max(0.5, 1.1 - scoreStrength * 0.002) / (variant?.attackSpeed ?? 1);
+        this.attackCooldown = Math.max(0.25, 1.1 - scoreStrength * 0.001) / (variant?.attackSpeed ?? 1);
         this.damageReduction = variant?.damageReduction ?? 0;
         this.attackTimer = Math.random() * 0.25;
-        this.shotTimer = 2.5;
+        this.shotTimer = Math.max(0.25, 1.1 - scoreStrength * 0.001) / (variant?.shotTimer ?? 2.5);
         this.knockbackX = 0;
         this.knockbackY = 0;
         this.knockbackTime = 0;
@@ -869,7 +869,7 @@
         if (this.type === "spitter") {
           this.shotTimer -= dt;
           if (this.shotTimer <= 0) {
-            this.shotTimer += 2.5;
+            this.shotTimer += Math.max(0.25, 1.1 - scoreStrength * 0.001) / (variant?.shotTimer ?? 2.5);
             fireEnergyBall(this, Math.atan2(target.y - this.y, target.x - this.x));
           }
         }
@@ -1267,10 +1267,10 @@
         this.radius = 68;
         this.slamRadius = 190;
         this.jumpRadius = 200;
-        const encounterMultiplier = 20 + 10 * bossesDefeated;
+        const encounterMultiplier = 20 + 20 * bossesDefeated;
         this.maxHealth *= encounterMultiplier;
         this.health = this.maxHealth;
-        this.attackDamage *= 5 + 5 * bossesDefeated;
+        this.attackDamage *= 5 + 2.5 * bossesDefeated;
         this.damageReduction = Math.min(0.95, 0.75 + 0.05 * bossesDefeated);
         this.attackCooldown *= Math.max(0.5, 3 - 0.05 * bossesDefeated);
         this.attackTimer = 0.6;
