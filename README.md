@@ -4,7 +4,7 @@ A small, fast survival game that runs directly in your browser. Play as a ninja,
 
 ## Play
 
-Open [the game on GitHub Pages](https://leonard331311-oss.github.io/ninja-game/) or open `index.html` in a modern browser. Choose **Play** from the main menu to begin.
+Open [the game on GitHub Pages](https://violimonade.github.io/ninja-game/) or open `index.html` in a modern browser. Choose **Play** from the main menu to begin.
 
 ### Controls
 
