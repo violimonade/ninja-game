@@ -892,7 +892,7 @@
         const variant = ZOMBIE_VARIANTS[type];
         this.radius = variant?.radius ?? 25;
         const scoreStrength = enemyScalingScore();
-        this.speed = (54 + Math.random() * 22) * (1 + Math.min(3, scoreStrength * 0.003)) * (variant?.speed ?? 1);
+        this.speed = (54 + Math.random() * 22) * (1 + Math.min(3, scoreStrength * 0.0005)) * (variant?.speed ?? 1);
         this.maxHealth = (2 + scoreStrength * 0.04) * (variant?.health ?? 1);
         this.health = this.maxHealth;
         this.baseAttackDamage = 1 + Math.floor(scoreStrength / 50) * 0.25;
