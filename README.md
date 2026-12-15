@@ -16,11 +16,15 @@ Open [the game on GitHub Pages](https://violimonade.github.io/ninja-game/) or op
 - **Touchscreen:** Drag **MOVE** farther from its center to move faster. Tap or hold **ATTACK** to aim at the nearest zombie, or drag it to aim along the gray line. You can also hold in the arena to fire toward that point.
 - **Controller** — Move with the **left stick** or **D-pad**. Aim and fire with the **right stick**, or hold **RT / R2** to fire at the nearest enemy while the right stick is centered. Use **Start / Options** to pause or resume. Navigate menus with the **D-pad** or **left stick**, confirm with **A / Cross**, go back with **B / Circle**, and reroll upgrades with **X / Square**. Press a button after connecting so your browser detects the controller.
 
+In **Settings → Controller Layout**, select an action and press the button you want to use. If the button already has an action, the two bindings swap. Choose **Save** to apply the layout or **Reset** then **Save** to restore the defaults.
+
 On touch devices, use **Settings → Attack Joystick** to toggle drag aiming. With **Joystick Movement** on, a touch near **MOVE** or **ATTACK** brings the joystick to your thumb. **ATTACK** moves this way when **Attack Joystick** is also on. The joysticks follow your thumbs while held and return to their saved positions when released. Use **Joystick Layout** to drag the controls around the arena preview. **Reset** restores the starting positions in the preview, and **Save** applies the layout.
 
-Avoid the zombies. They follow you, drain your health when they touch you, and arrive more frequently as you defeat more of them. Your run ends when your health reaches zero. The game reports how many zombies you defeated and how long you survived.
+Avoid the zombies. They follow you, drain your health when they touch you, and arrive more frequently as you defeat more of them. Game Over shows what defeated you, your run and combat stats, and any new personal best. Choose **View Cards Picked** to review the upgrades you took during the run.
 
 After 1,000 kills, regular spawns ramp up to 32 spawn events per second on Easy, 64 on Normal, and 128 on Hard at 10,000 kills. Hordes double those rates, and critter packs can add several zombies per spawn.
+
+On Hard after 1,000 kills, each horde has a 25% chance to be a **Dasher Pincer**, with Dashers entering from opposite sides, and a 25% chance to be **Shielded Spitters**, with two Defenders leading each Spitter. The warning announces the horde type before it arrives.
 
 ## Chests and upgrades
 

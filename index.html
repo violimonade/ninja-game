@@ -41,7 +41,7 @@
       -webkit-user-select: none;
     }
 
-    canvas {
+    #gameCanvas {
       display: block;
       width: 100%;
       height: 100%;
@@ -52,7 +52,7 @@
       touch-action: none;
     }
 
-    canvas.difficulty-screen { image-rendering: auto; }
+    #gameCanvas.difficulty-screen { image-rendering: auto; }
 
     .touch-controls {
       display: none;
@@ -169,6 +169,161 @@
     }
     .joystick-layout-actions .save-layout { background: #a92330; border-color: #dbb56a; }
 
+    .run-results {
+      position: fixed;
+      z-index: 2;
+      inset: 0;
+      display: flex;
+      overflow: auto;
+      overscroll-behavior: contain;
+      touch-action: pan-y;
+      padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+        max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+      background: radial-gradient(ellipse at 42% 26%, #351b18b8, #130d0ded 70%);
+    }
+
+    .run-results[hidden], .cards-pagination[hidden] { display: none; }
+
+    .results-panel {
+      width: min(100%, 840px);
+      margin: auto;
+      padding: clamp(16px, 3.5vw, 36px);
+      color: #fbecd7;
+      background: linear-gradient(150deg, #30201d, #1a1715 68%);
+      border: 1px solid #6c4a3b;
+      border-top: 3px solid #e46957;
+      border-radius: 12px;
+      box-shadow: 0 24px 80px #080403b0;
+    }
+
+    .results-heading, .cards-heading {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px 20px;
+      margin-bottom: 20px;
+    }
+
+    .results-panel h1, .results-panel h2, .results-panel p { margin: 0; }
+    .results-panel h1 {
+      color: #ffd5ba;
+      font-size: clamp(34px, 6vw, 62px);
+      line-height: 0.95;
+      letter-spacing: -0.035em;
+    }
+    .results-panel h2 { font-size: clamp(24px, 4vw, 36px); }
+    .results-record {
+      color: #ffda92;
+      border: 1px solid #a17241;
+      border-radius: 5px;
+      padding: 6px 9px;
+      font-size: 13px;
+      font-weight: bold;
+    }
+
+    .results-overview { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 12px; }
+    .defeat-card {
+      display: grid;
+      justify-items: center;
+      align-content: center;
+      row-gap: 4px;
+      padding: 12px;
+      text-align: center;
+      background: radial-gradient(ellipse at 50% 34%, #633329, #271d19 73%);
+      border: 1px solid #694639;
+      border-radius: 8px;
+    }
+    .defeat-card canvas {
+      width: 108px;
+      height: 94px;
+      image-rendering: pixelated;
+      filter: drop-shadow(0 6px 8px #0e0808a8);
+    }
+    .defeat-card .defeat-source { color: #ffd0ac; font-weight: bold; }
+    .defeat-card .defeat-message, .results-note, .cards-pagination > span {
+      color: #d6bdad;
+      font-size: 13px;
+      line-height: 1.4;
+    }
+
+    .results-stats {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+      margin: 0;
+    }
+    .results-stats > div, .picked-card {
+      padding: 11px 12px;
+      background: #191513;
+      border: 1px solid #503c32;
+      border-radius: 6px;
+    }
+    .results-stats dt {
+      color: #cfb8a4;
+      font-size: 11px;
+      font-weight: bold;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+    }
+    .results-stats dd {
+      margin: 4px 0 0;
+      color: #fff0d6;
+      font-size: clamp(17px, 3vw, 29px);
+      font-weight: bold;
+      font-variant-numeric: tabular-nums;
+      overflow-wrap: anywhere;
+    }
+    .results-build { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 10px; }
+    .results-build dd { font-size: clamp(16px, 2.5vw, 22px); }
+    .results-actions {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 8px;
+      margin-top: 18px;
+    }
+    .results-panel button {
+      min-height: 44px;
+      padding: 8px 12px;
+      border: 1px solid #806050;
+      border-radius: 6px;
+      background: #35251f;
+      color: #fff0d6;
+      font: bold 14px Arial, sans-serif;
+      cursor: pointer;
+    }
+    .results-panel button:hover { background: #56362a; }
+    .results-panel button:focus { outline: 2px solid #ffd78c; outline-offset: 2px; }
+    .results-panel button:disabled { opacity: 0.5; cursor: default; }
+    .results-panel .results-primary { background: #a82f36; border-color: #f4896e; }
+    .results-panel .results-primary:hover { background: #bf4043; }
+    .picked-cards {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+      margin: 12px 0 16px;
+      padding: 0;
+      list-style: none;
+    }
+    .picked-card { border-left: 3px solid var(--rarity, #b9a088); }
+    .picked-card strong { display: block; margin-bottom: 4px; color: var(--rarity, #f8d4a9); }
+    .picked-card p { color: #e6d3bf; font-size: 14px; line-height: 1.4; }
+    .cards-pagination { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+
+    @media (max-width: 620px) {
+      .results-heading, .cards-heading { margin-bottom: 12px; }
+      .results-overview { grid-template-columns: 1fr; gap: 8px; }
+      .defeat-card { padding: 8px; }
+      .defeat-card canvas { width: 88px; height: 76px; }
+      .results-stats > div { padding: 8px; }
+      .results-build { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .results-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 12px; }
+    }
+
+    @media (max-width: 375px) {
+      .picked-cards { grid-template-columns: 1fr; }
+    }
+
     .account-dialog {
       width: min(390px, calc(100vw - 24px));
       max-height: calc(100dvh - 24px);
@@ -238,6 +393,44 @@
       <button id="resetJoystickLayout" type="button">Reset</button>
       <button class="save-layout" id="saveJoystickLayout" type="button">Save</button>
     </div>
+    <section class="run-results" id="runResults" role="dialog" aria-modal="true" aria-labelledby="runResultsTitle" hidden>
+      <div class="results-panel">
+        <div id="runSummary">
+          <header class="results-heading">
+            <h1 id="runResultsTitle">Game Over</h1>
+            <p class="results-record" id="runRecord" hidden>New personal best</p>
+          </header>
+          <div class="results-overview">
+            <div class="defeat-card">
+              <canvas id="defeatPortrait" width="216" height="188" aria-hidden="true"></canvas>
+              <p class="defeat-source" id="defeatSource"></p>
+              <p class="defeat-message" id="defeatMessage"></p>
+            </div>
+            <dl class="results-stats" id="runStats"></dl>
+          </div>
+          <dl class="results-stats results-build" id="runBuildStats" aria-label="Final combat stats"></dl>
+          <div class="results-actions">
+            <button type="button" class="results-primary" data-results-action="restart">Restart</button>
+            <button type="button" data-results-action="menu">Main Menu</button>
+            <button type="button" data-results-action="settings">Settings</button>
+            <button type="button" data-results-action="cards">View Cards Picked</button>
+          </div>
+        </div>
+        <div id="runCards" hidden>
+          <header class="cards-heading">
+            <h2 id="runCardsTitle">Cards Picked</h2>
+            <button type="button" data-results-action="summary">Back to Results</button>
+          </header>
+          <p class="results-note" id="runCardsNote"></p>
+          <ol class="picked-cards" id="runCardList"></ol>
+          <div class="cards-pagination" id="runCardsPagination" hidden>
+            <button type="button" data-results-action="previous">Previous</button>
+            <span id="runCardsPage" aria-live="polite"></span>
+            <button type="button" data-results-action="next">Next</button>
+          </div>
+        </div>
+      </div>
+    </section>
   </main>
 
   <dialog class="account-dialog" id="account-dialog" aria-labelledby="account-title">
@@ -261,7 +454,7 @@
   <script src="./accounts.js"></script>
   <script>
     // Update this single value for each release, following MAJOR.MINOR.PATCH.
-    const APP_VERSION = "0.8.5";
+    const APP_VERSION = "0.8.6";
     const HIGH_SCORE_KEY = "ninja-head-survival-high-score";
     const SAVED_RUN_KEY = "ninja-head-survival-run";
     const DISCARDED_RUN_KEY = `${SAVED_RUN_KEY}-discarded`;
@@ -301,6 +494,12 @@
     const CRITICAL_DAMAGE_MULTIPLIER = 3;
     const EVENT_WARNING_DURATION = 3;
     const HORDE_DURATION = 15;
+    const SPECIAL_HORDE_CHANCE = 0.5;
+    const HORDE_FORMATION_SHARE = 0.5; // Share of the bonus horde spawns used for formations.
+    const HORDE_VARIANTS = {
+      pincer: { label: "DASHER PINCER", formationSize: 2 },
+      shielded: { label: "SHIELDED SPITTERS", formationSize: 3 }
+    };
     const FULL_CIRCLE = Math.PI * 2;
     const PLAYER_BASE_ATTACK_COOLDOWN = 0.55;
     const PLAYER_MIN_ATTACK_COOLDOWN = 0.001;
@@ -313,7 +512,16 @@
     const GAMEPAD_MENU_THRESHOLD = 0.5;
     const GAMEPAD_MENU_REPEAT_DELAY = 350;
     const GAMEPAD_MENU_REPEAT_RATE = 125;
-    const GAMEPAD_BUTTON = { confirm: 0, back: 1, reroll: 2, fire: 7, pause: 9, up: 12, down: 13, left: 14, right: 15 };
+    const DEFAULT_GAMEPAD_BUTTONS = { fire: 7, pause: 9, confirm: 0, back: 1, reroll: 2, up: 12, down: 13, left: 14, right: 15 };
+    const GAMEPAD_ACTION_LABELS = {
+      fire: "Auto-aim attack", pause: "Pause / Resume", confirm: "Select / Confirm", back: "Go back",
+      reroll: "Reroll cards", up: "Up", down: "Down", left: "Left", right: "Right"
+    };
+    const GAMEPAD_BUTTON_LABELS = [
+      "A / Cross", "B / Circle", "X / Square", "Y / Triangle", "LB / L1", "RB / R1", "LT / L2", "RT / R2",
+      "View / Share", "Start / Options", "L3", "R3", "D-pad Up", "D-pad Down", "D-pad Left", "D-pad Right", "Home"
+    ];
+    const CONTROLLER_LAYOUT_OPTIONS = [...Object.keys(GAMEPAD_ACTION_LABELS), "reset", "save", "cancel"];
     const MAX_ZOMBIE_SLOWNESS = 0.95;
     const FINAL_SHOUT_HEALTH_THRESHOLD = 0.15;
     const FINAL_SHOUT_COOLDOWN = 30;
@@ -353,6 +561,20 @@
       dasher: { minScore: 80, interval: [12, 18], radius: 26, health: 1.75, speed: 1.5 },
       shootingDasher: { minScore: 120, interval: [19, 28], radius: 26, health: 1.75, speed: 1.5 }
     };
+    const ZOMBIE_NAMES = {
+      normal: "Zombie", buff: "Buff Zombie", tank: "Tank Zombie", runner: "Runner",
+      spitter: "Spitter", critter: "Critter", exploder: "Exploder", dasher: "Dasher",
+      shootingDasher: "Shooting Dasher", defender: "Defender", boss: "Zombie Boss"
+    };
+    const DEATH_MESSAGES = {
+      melee: "A close-range hit ended your run.",
+      dash: "You were caught in a charging attack.",
+      slam: "The ground slam caught you in its blast.",
+      jump: "You were inside the impact zone of the leap.",
+      landing: "The boss landed on your position.",
+      projectile: "An energy shot ended your run."
+    };
+    const CARDS_PER_PAGE = 6;
     const UPGRADE_RARITIES = {
       Common: { weight: 8, color: "#d8ad42" },
       Rare: { weight: 2, color: "#b873ff" },
@@ -395,6 +617,13 @@
       aim: null,
       autoAimAt: 0
     };
+    const runResults = document.getElementById("runResults");
+    const runSummary = document.getElementById("runSummary");
+    const runCards = document.getElementById("runCards");
+    const defeatPortrait = document.getElementById("defeatPortrait");
+    const resultButtons = Object.fromEntries(Array.from(runResults.querySelectorAll("button"), button => [
+      button.dataset.resultsAction, button
+    ]));
     const accountDialog = document.getElementById("account-dialog");
     const accountForm = document.getElementById("account-form");
     const accountUsername = document.getElementById("account-username");
@@ -421,6 +650,10 @@
     let effectParticles = [];
     let combatTexts = [];
     let upgradeChoices = [];
+    let cardHistory = { cards: [], startScore: 0 };
+    let cardsPage = 0;
+    let deathCause = null;
+    let previousRunBest = 0;
     let upgradeSource = "score";
     let upgradeMultiplier = 1;
     let upgradeLuckTier = "normal";
@@ -466,6 +699,9 @@
     const checkpointDiscardsSyncing = new Set();
     let settings = loadSettings();
     let joystickLayoutDraft = null;
+    let controllerLayoutDraft = null;
+    let controllerLayoutSelection = 0;
+    let controllerBindingCapture = null;
     const touchMove = { x: 0, y: 0 };
     const centeredStick = { x: 0, y: 0 };
     const gamepadInput = {
@@ -713,12 +949,26 @@
     }
 
     function loadSettings() {
-      const defaults = { screenShake: true, particles: true, attackJoystick: true, joystickMovement: false, joystickLayout: {} };
+      const defaults = {
+        screenShake: true, particles: true, attackJoystick: true, joystickMovement: false, joystickLayout: {},
+        gamepadButtons: { ...DEFAULT_GAMEPAD_BUTTONS }
+      };
       try {
-        return { ...defaults, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}") };
+        const saved = { ...defaults, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}") };
+        const bindings = Object.fromEntries(Object.entries(DEFAULT_GAMEPAD_BUTTONS).map(([action, fallback]) => [
+          action, saved.gamepadButtons?.[action] ?? fallback
+        ]));
+        const buttons = Object.values(bindings);
+        const valid = buttons.every(button => Number.isInteger(button) && button >= 0 && button < GAMEPAD_BUTTON_LABELS.length);
+        saved.gamepadButtons = valid && new Set(buttons).size === buttons.length ? bindings : defaults.gamepadButtons;
+        return saved;
       } catch (error) {
         return defaults;
       }
+    }
+
+    function gamepadButtonLabel(action, bindings = settings.gamepadButtons) {
+      return GAMEPAD_BUTTON_LABELS[bindings[action]];
     }
 
     function saveSettings() {
@@ -730,6 +980,7 @@
     }
 
     function setState(nextState) {
+      const previousState = state;
       state = nextState;
       quitPointerId = null;
       gamepadInput.menuNeedsRelease = gamepadInput.index !== null;
@@ -741,6 +992,7 @@
       attackStick.element.classList.toggle("is-joystick", settings.attackJoystick || editingLayout);
       joystickLayoutActions.hidden = !editingLayout;
       resetTouchInput();
+      updateResultsScreen(previousState);
     }
 
     class Player {
@@ -965,7 +1217,7 @@
 
       attackPlayer() {
         this.attackTimer = this.attackCooldown;
-        hurtPlayer(this.attackDamage, this);
+        hurtPlayer(this.attackDamage, this, this.dashPhase === "dash" ? "dash" : "melee");
       }
 
       takeDamage(damage) {
@@ -1015,11 +1267,11 @@
         ctx.restore();
       }
 
-      drawBody(tints) {
+      drawBody(tints, context = ctx) {
         if (this.type === "normal" && zombieSprite.complete && zombieSprite.naturalWidth > 0) {
-          this.drawSprite(zombieSprite, tints);
+          this.drawSprite(zombieSprite, tints, context);
         } else {
-          this.drawOriginalBody(tints);
+          this.drawOriginalBody(tints, context);
         }
       }
 
@@ -1034,7 +1286,8 @@
         ctx.fillRect(-24, -36, 48 * Math.max(0, fraction), 6);
       }
 
-      drawSprite(sprite, tints) {
+      drawSprite(sprite, tints, context = ctx) {
+        const ctx = context;
         const size = zombieTintCanvas.width;
         const scale = size / Math.max(sprite.naturalWidth, sprite.naturalHeight);
         const width = sprite.naturalWidth * scale;
@@ -1056,9 +1309,10 @@
         ctx.drawImage(zombieTintCanvas, -size / 2, -size / 2);
       }
 
-      drawOriginalBody(tints) {
+      drawOriginalBody(tints, context = ctx) {
+        const ctx = context;
         if (this.type === "critter") {
-          this.drawCritter(tints);
+          this.drawCritter(tints, ctx);
           return;
         }
         if (this.type === "buff") {
@@ -1122,7 +1376,7 @@
         ctx.stroke();
 
         if (this.type === "spitter" || this.type === "dasher" || this.type === "shootingDasher") {
-          this.drawMouth(this.type !== "spitter", this.type !== "dasher");
+          this.drawMouth(this.type !== "spitter", this.type !== "dasher", ctx);
         } else if (this.type === "exploder") {
           ctx.fillStyle = "#d32c40";
           ctx.beginPath();
@@ -1162,7 +1416,8 @@
         }
       }
 
-      drawMouth(teeth, dripping) {
+      drawMouth(teeth, dripping, context = ctx) {
+        const ctx = context;
         ctx.fillStyle = "#251218";
         ctx.beginPath();
         ctx.ellipse(0, 12, 14, 9, 0, 0, FULL_CIRCLE);
@@ -1186,7 +1441,8 @@
         }
       }
 
-      drawCritter(tints) {
+      drawCritter(tints, context = ctx) {
+        const ctx = context;
         ctx.strokeStyle = "#141412";
         ctx.lineWidth = 5;
         ctx.lineCap = "round";
@@ -1250,14 +1506,15 @@
         }
       }
 
-      drawBody(tints) {
+      drawBody(tints, context = ctx) {
+        const ctx = context;
         ctx.save();
         // The Defender artwork faces left at its original orientation.
         ctx.scale(-this.facing, 1);
         if (defenderZombieSprite.complete && defenderZombieSprite.naturalWidth > 0) {
-          this.drawSprite(defenderZombieSprite, tints);
+          this.drawSprite(defenderZombieSprite, tints, ctx);
         } else {
-          this.drawOriginalBody(tints);
+          this.drawOriginalBody(tints, ctx);
         }
         if (this.shield > 0 && shieldSprite.complete && shieldSprite.naturalWidth > 0) {
           const height = 41;
@@ -1383,7 +1640,7 @@
           this.phase = "slam";
           this.phaseTime = 0;
           this.attackTimer = this.attackCooldown;
-          this.impact(target, this.slamRadius, this.attackDamage);
+          this.impact(target, this.slamRadius, this.attackDamage, "slam");
         } else if (this.phase === "slam" && this.phaseTime >= 0.42) {
           this.phase = "walk";
         } else if (this.phase === "jumpWindup" && this.phaseTime >= BOSS_JUMP_WINDUP) {
@@ -1397,7 +1654,7 @@
             this.phase = "jumpRecovery";
             this.phaseTime = 0;
             this.attackTimer = this.attackCooldown;
-            this.impact(target, this.jumpRadius, this.attackDamage);
+            this.impact(target, this.jumpRadius, this.attackDamage, "jump");
             for (let i = 0; i < 10; i++) fireEnergyBall(this, FULL_CIRCLE * i / 10, this.radius);
           }
         } else if (this.phase === "jumpRecovery" && this.phaseTime >= BOSS_JUMP_RECOVERY) {
@@ -1433,7 +1690,7 @@
           this.y = clamp(nextY, this.radius, HEIGHT - this.radius);
           if (!this.dashHit && Math.hypot(target.x - this.x, target.y - this.y) < this.radius + target.radius) {
             this.dashHit = true;
-            hurtPlayer(this.attackDamage, this, true);
+            hurtPlayer(this.attackDamage, this, "dash");
           }
           if (this.phaseTime >= 0.8 || this.x !== nextX || this.y !== nextY) {
             this.phase = "walk";
@@ -1479,9 +1736,9 @@
         }
       }
 
-      impact(target, radius, damage) {
+      impact(target, radius, damage, attack) {
         if (Math.hypot(target.x - this.x, target.y - this.y) < radius + target.radius) {
-          hurtPlayer(damage, this);
+          hurtPlayer(damage, this, attack);
         }
         for (let i = 0; i < 32; i++) spawnEffectParticle(this, "mud");
         if (settings.screenShake) shakeTime = 0.22;
@@ -1594,7 +1851,8 @@
         }
       }
 
-      drawBody(landing) {
+      drawBody(landing, context = ctx) {
+        const ctx = context;
         const dash = this.phase === "dash" && !this.dead;
         const step = this.dead ? 0 : Math.sin(this.walkCycle) * 11;
         const raised = landing || this.phase === "jump" ? 1 : this.phase === "slamWindup"
@@ -1678,6 +1936,7 @@
         this.x = source.x + dx * offset;
         this.y = source.y + dy * offset;
         const fromBoss = source.type === "boss";
+        this.sourceType = source.type;
         this.radius = fromBoss ? 12 : 9;
         const multiplier = fromBoss ? 2 : 1;
         this.damage = source.baseAttackDamage * multiplier;
@@ -1689,13 +1948,15 @@
         this.x += this.vx * dt;
         this.y += this.vy * dt;
         if (Math.hypot(this.x - player.x, this.y - player.y) < this.radius + player.radius) {
-          hurtPlayer(this.damage);
+          const sourceType = this.sourceType ?? (this.radius === 12 ? "boss" : null);
+          hurtPlayer(this.damage, null, "projectile", sourceType);
           return false;
         }
         return isInsideArena(this, 64);
       }
 
-      draw() {
+      draw(context = ctx) {
+        const ctx = context;
         ctx.save();
         ctx.shadowColor = "#ff2232";
         ctx.shadowBlur = 12;
@@ -2080,6 +2341,10 @@
       effectParticles = [];
       combatTexts = [];
       upgradeChoices = [];
+      cardHistory = { cards: [], startScore: 0 };
+      cardsPage = 0;
+      deathCause = null;
+      previousRunBest = 0;
       upgradeSource = "score";
       upgradeMultiplier = 1;
       upgradeLuckTier = "normal";
@@ -2122,7 +2387,7 @@
         energyBalls, chests, consumables, arenaEvent, defeatedBosses,
         pendingExplosions: pendingExplosions.map(({ x, y }) => ({ x, y })),
         queuedEvents, variantCountdowns, nextZombieId, nextUpgradeScore, pendingScoreUpgrades,
-        bossesDefeated, spawnProgress, survivalTime, killCount
+        bossesDefeated, spawnProgress, survivalTime, killCount, cardHistory
       });
       if (data.length > MAX_SAVED_RUN_SIZE) throw new Error("This run has too many active objects to save. Try again after clearing some enemies.");
       const revision = crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)),
@@ -2184,6 +2449,11 @@
         consumables = restoredConsumables;
         defeatedBosses = restoredDefeated;
         arenaEvent = activeEvent;
+        if (Array.isArray(run.cardHistory?.cards)) {
+          cardHistory = run.cardHistory;
+        } else {
+          cardHistory.startScore = run.killCount;
+        }
         ({ pendingExplosions, queuedEvents, variantCountdowns, nextZombieId, nextUpgradeScore,
           pendingScoreUpgrades, bossesDefeated, spawnProgress, survivalTime, killCount } = run);
         resumedCheckpoint = { uid: accountUser?.uid, revision: checkpoint.revision };
@@ -2249,25 +2519,15 @@
       }
     }
 
-    function spawnZombie(type) {
-      const side = Math.floor(Math.random() * 4);
-      let x;
-      let y;
+    function edgeSpawnPosition(side, lane, distance = 30) {
+      if (side === 0) return { x: lane * WIDTH, y: -distance };
+      if (side === 1) return { x: WIDTH + distance, y: lane * HEIGHT };
+      if (side === 2) return { x: lane * WIDTH, y: HEIGHT + distance };
+      return { x: -distance, y: lane * HEIGHT };
+    }
 
-      if (side === 0) {
-        x = Math.random() * WIDTH;
-        y = -30;
-      } else if (side === 1) {
-        x = WIDTH + 30;
-        y = Math.random() * HEIGHT;
-      } else if (side === 2) {
-        x = Math.random() * WIDTH;
-        y = HEIGHT + 30;
-      } else {
-        x = -30;
-        y = Math.random() * HEIGHT;
-      }
-
+    function spawnZombie(type, position = edgeSpawnPosition(Math.floor(Math.random() * 4), Math.random())) {
+      const { x, y } = position;
       type = type ?? nextZombieType();
       if (type === "defender") {
         zombies.push(new DefenderZombie(x, y));
@@ -2285,6 +2545,25 @@
           zombies.push(new Zombie(x + Math.cos(angle) * 28, y + Math.sin(angle) * 28, type));
         }
       }
+    }
+
+    function spawnHordeFormation({ variant, side }) {
+      const lane = 0.1 + Math.random() * 0.8;
+      if (variant === "pincer") {
+        spawnZombie("dasher", edgeSpawnPosition(side, lane));
+        spawnZombie("dasher", edgeSpawnPosition((side + 2) % 4, lane));
+        return;
+      }
+
+      const spitter = edgeSpawnPosition(side, lane, 98);
+      const angle = Math.atan2(player.y - spitter.y, player.x - spitter.x);
+      const dx = Math.cos(angle);
+      const dy = Math.sin(angle);
+      // Put both Defenders ahead of the Spitter, facing the player's approach.
+      for (const offset of [-24, 24]) {
+        spawnZombie("defender", { x: spitter.x + dx * 62 - dy * offset, y: spitter.y + dy * 62 + dx * offset });
+      }
+      spawnZombie("spitter", spitter);
     }
 
     function nextZombieType() {
@@ -2323,6 +2602,13 @@
         if (type === "boss") {
           arenaEvent.boss = new BossZombie(clamp(player.x, 70, WIDTH - 70), clamp(player.y, 70, HEIGHT - 70));
           spawnProgress = 0;
+        } else if (difficulty === "hard" && killCount > HARD_LATE_SCALING_SCORE) {
+          const roll = Math.random();
+          if (roll < SPECIAL_HORDE_CHANCE) {
+            arenaEvent.variant = roll < SPECIAL_HORDE_CHANCE / 2 ? "pincer" : "shielded";
+            arenaEvent.side = Math.floor(Math.random() * 4);
+            arenaEvent.formationProgress = 0;
+          }
         }
       }
 
@@ -2336,7 +2622,7 @@
           const boss = event.boss;
           zombies.push(boss);
           if (Math.hypot(player.x - boss.x, player.y - boss.y) < boss.slamRadius + player.radius) {
-            hurtPlayer(boss.attackDamage, boss);
+            hurtPlayer(boss.attackDamage, boss, "landing");
           }
           for (let i = 0; i < 32; i++) spawnEffectParticle(boss, "mud");
           if (settings.screenShake) shakeTime = 0.24;
@@ -2346,8 +2632,20 @@
 
       const hordeTime = Math.min(activeTime, event.remaining);
       event.remaining -= hordeTime;
-      if (event.remaining === 0) arenaEvent = null;
-      return dt + hordeTime;
+      const variant = HORDE_VARIANTS[event.variant];
+      const formationTime = variant ? hordeTime * HORDE_FORMATION_SHARE : 0;
+      if (formationTime > 0) {
+        event.formationProgress += formationTime * zombieSpawnRate();
+        while (event.formationProgress >= variant.formationSize) {
+          event.formationProgress -= variant.formationSize;
+          spawnHordeFormation(event);
+        }
+      }
+      if (event.remaining === 0) {
+        spawnProgress += event.formationProgress ?? 0;
+        arenaEvent = null;
+      }
+      return dt + hordeTime - formationTime;
     }
 
     function updateDefeatedBosses(dt) {
@@ -2500,6 +2798,7 @@
     function applyUpgrade(upgrade) {
       if (state !== "upgrade" || !upgradeChoices.includes(upgrade) || isUpgradeMaxed(upgrade.id)) return;
       const amount = getUpgradeAmount(upgrade);
+      cardHistory.cards.push({ id: upgrade.id, description: upgradeDescription(upgrade) });
       if (UPGRADE_STAT_LIMITS[upgrade.id] !== undefined) player[upgrade.id] += amount;
       if (upgrade.id === "damage") player.damage += amount;
       if (upgrade.id === "attackSpeed") {
@@ -2609,7 +2908,7 @@
       return Math.min(0.95, 38 * armor / (900 + 31 * armor));
     }
 
-    function hurtPlayer(damage, attacker, dashing = false) {
+    function hurtPlayer(damage, attacker, attack = "melee", sourceType = attacker?.type) {
       const damageTaken = damage * (1 - armorDamageReduction(player.armor));
       if (damageTaken === 0) return;
       if (player.dodge > 0 && Math.random() < player.dodge) {
@@ -2618,14 +2917,15 @@
       }
       const previousHealth = player.health;
       player.health -= damageTaken;
+      if (previousHealth > 0 && player.health <= 0) deathCause = { type: sourceType, attack };
       spawnBlood(player.x, player.y, 7, "#c73535");
       if (settings.screenShake) shakeTime = Math.max(shakeTime, attacker?.type === "boss" ? 0.18 : 0.045);
       if (attacker?.type === "boss") {
         const dx = player.x - attacker.x;
         const dy = player.y - attacker.y;
         const distance = Math.hypot(dx, dy);
-        const pushX = distance > 0 ? dx / distance : (dashing ? attacker.dashX : 1);
-        const pushY = distance > 0 ? dy / distance : (dashing ? attacker.dashY : 0);
+        const pushX = distance > 0 ? dx / distance : (attack === "dash" ? attacker.dashX : 1);
+        const pushY = distance > 0 ? dy / distance : (attack === "dash" ? attacker.dashY : 0);
         player.knockbackX = 860 * pushX;
         player.knockbackY = 860 * pushY;
       }
@@ -2821,7 +3121,7 @@
     }
 
     function update(dt) {
-      if (state === "playing" || state === "gameover") {
+      if (state === "playing" || state === "gameover" || state === "runCards") {
         for (const effect of explosionEffects) effect.life -= dt;
         explosionEffects = explosionEffects.filter(effect => effect.life > 0);
       }
@@ -2930,6 +3230,7 @@
 
       if (player.health <= 0) {
         player.health = 0;
+        previousRunBest = Math.max(displayedHighScore(), loadHighScore(highScoreKey(difficulty, accountUser?.uid)));
         saveHighScore();
         if (resumedCheckpoint) discardCheckpoint(resumedCheckpoint);
         setState("gameover");
@@ -3052,7 +3353,8 @@
 
     function drawArenaEvent() {
       if (!arenaEvent) return;
-      const { type, warning, remaining, boss } = arenaEvent;
+      const { type, warning, remaining, boss, variant, side } = arenaEvent;
+      const variantLabel = HORDE_VARIANTS[variant]?.label;
       ctx.save();
       ctx.textAlign = "center";
       if (warning > 0) {
@@ -3060,11 +3362,16 @@
         ctx.shadowColor = "#ff202f";
         ctx.shadowBlur = 20;
         ctx.font = "bold 49px Arial";
-        ctx.fillText(type === "boss" ? "BOSS ZOMBIE" : "ZOMBIE HORDE", WIDTH / 2, 126);
+        ctx.fillText(type === "boss" ? "BOSS ZOMBIE" : variantLabel ?? "ZOMBIE HORDE", WIDTH / 2, 126);
+        if (variant === "pincer") {
+          ctx.fillStyle = "#fbc2a5";
+          ctx.font = "bold 20px Arial";
+          ctx.fillText(side % 2 === 0 ? "DASHERS FROM TOP AND BOTTOM" : "DASHERS FROM LEFT AND RIGHT", WIDTH / 2, 159);
+        }
       } else if (type === "horde") {
         ctx.fillStyle = "#fbc2a5";
         ctx.font = "bold 20px Arial";
-        ctx.fillText(`HORDE  •  ${Math.ceil(remaining)}s`, WIDTH / 2, 91);
+        ctx.fillText(`${variantLabel ?? "HORDE"}  •  ${Math.ceil(remaining)}s`, WIDTH / 2, 91);
       } else {
         const barWidth = 390;
         const left = (WIDTH - barWidth) / 2;
@@ -3099,7 +3406,7 @@
       ctx.textAlign = "center";
       ctx.fillStyle = "#fff8e6";
       ctx.font = "bold 30px Arial";
-      ctx.fillText(label, x + width / 2, y + height / 2 + 11);
+      ctx.fillText(label, x + width / 2, y + height / 2 + 11, width - 18);
       return { x, y, width, height };
     }
 
@@ -3154,7 +3461,7 @@
       ctx.fillStyle = "#d8d4c3";
       ctx.font = "17px Arial";
       if (gamepadInput.index !== null) {
-        ctx.fillText("D-pad or left stick to navigate  •  A / Cross to select", WIDTH / 2, 739);
+        ctx.fillText(`Left stick to navigate  •  ${gamepadButtonLabel("confirm")} to select`, WIDTH / 2, 739);
       } else if (!touchInput.matches) {
         ctx.fillText("Use ↑ ↓ and Enter, or click an option", WIDTH / 2, 739);
       }
@@ -3299,7 +3606,7 @@
         ctx.fillStyle = "#b8b5a7";
         ctx.font = "21px Arial";
         const hint = usingGamepad
-          ? "D-pad or left stick to choose  •  A / Cross to start  •  B / Circle to go back"
+          ? `Left stick to choose  •  ${gamepadButtonLabel("confirm")} to start  •  ${gamepadButtonLabel("back")} to go back`
           : "← → to choose   •   Enter to start   •   Escape to go back";
         ctx.fillText(hint, WIDTH / 2, 752);
       }
@@ -3318,7 +3625,11 @@
           { action: "joystickLayout", label: "JOYSTICK LAYOUT" }
         );
       }
-      options.push({ action: "account", label: "ACCOUNT" }, { action: "back", label: "BACK" });
+      options.push(
+        { action: "controllerLayout", label: "CONTROLLER LAYOUT" },
+        { action: "account", label: "ACCOUNT" },
+        { action: "back", label: "BACK" }
+      );
       return options;
     }
 
@@ -3334,17 +3645,57 @@
       menuButtons.length = 0;
       const options = settingsOptions();
       const hasTouchOptions = touchInput.matches;
-      const startY = hasTouchOptions ? 190 : 217;
-      const spacing = hasTouchOptions ? 70 : 88;
-      const height = hasTouchOptions ? 58 : 68;
+      const startY = hasTouchOptions ? 176 : 205;
+      const spacing = hasTouchOptions ? 62 : 83;
+      const height = hasTouchOptions ? 52 : 68;
       settingsSelection = Math.min(settingsSelection, options.length - 1);
       for (const [index, { label }] of options.entries()) {
         menuButtons.push(drawMenuButton(label, WIDTH / 2 - 250, startY + index * spacing, 500, height, settingsSelection === index));
       }
       ctx.fillStyle = "#b8b5a7";
       ctx.font = "19px Arial";
-      if (!hasTouchOptions) ctx.fillText("Particles control blood and all elemental effect visuals.", WIDTH / 2, 590);
-      ctx.fillText(gamepadInput.index !== null ? "B / Circle to return" : "Press Escape to return", WIDTH / 2, 710);
+      if (!hasTouchOptions) ctx.fillText("Particles control blood and all elemental effect visuals.", WIDTH / 2, 642);
+      ctx.fillText(gamepadInput.index !== null ? `${gamepadButtonLabel("back")} to return` : "Press Escape to return", WIDTH / 2, 710);
+      ctx.textAlign = "left";
+    }
+
+    function drawControllerLayout() {
+      drawBackground();
+      ctx.fillStyle = "rgba(10, 8, 7, 0.82)";
+      ctx.fillRect(0, 0, WIDTH, HEIGHT);
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#f4f0dc";
+      ctx.font = "bold 58px Arial";
+      ctx.fillText("CONTROLLER LAYOUT", WIDTH / 2, 127);
+
+      const captureAction = controllerBindingCapture?.action;
+      let instruction = "Select an action, then press the button you want to use.";
+      if (!gamepadAvailable) instruction = "Controller input is unavailable in this browser.";
+      else if (gamepadInput.index === null) instruction = "Connect a controller and press a button.";
+      else if (captureAction) instruction = `Press a button for ${GAMEPAD_ACTION_LABELS[captureAction]}.`;
+      ctx.fillStyle = captureAction ? "#ffe078" : "#b8b5a7";
+      ctx.font = "24px Arial";
+      ctx.fillText(instruction, WIDTH / 2, 174);
+
+      menuButtons.length = 0;
+      const bindings = Object.keys(GAMEPAD_ACTION_LABELS);
+      for (const [index, action] of bindings.entries()) {
+        const x = index < 5 ? 90 : 615;
+        const y = 212 + index % 5 * 78;
+        const assigned = action === captureAction ? "Press a button…" : gamepadButtonLabel(action, controllerLayoutDraft);
+        const label = `${GAMEPAD_ACTION_LABELS[action]}  ·  ${assigned}`;
+        menuButtons.push(drawMenuButton(label, x, y, 495, 63, controllerLayoutSelection === index));
+      }
+
+      for (const [index, action] of ["RESET", "SAVE", "CANCEL"].entries()) {
+        const button = drawMenuButton(action, 263 + index * 228, 635, 218, 60,
+          controllerLayoutSelection === bindings.length + index);
+        menuButtons.push(button);
+      }
+      ctx.fillStyle = "#b8b5a7";
+      ctx.font = "20px Arial";
+      ctx.fillText(captureAction ? "Move the left stick or press Escape to cancel the assignment."
+        : "Reset restores the defaults. Save applies this layout.", WIDTH / 2, 751);
       ctx.textAlign = "left";
     }
 
@@ -3423,7 +3774,7 @@
       ctx.fillStyle = "#aaa695";
       ctx.font = "17px Arial";
       if (pauseMessage) wrapText(pauseMessage, 960, 610, 300, 22);
-      else ctx.fillText(gamepadInput.index !== null ? "Start / Options to resume" : "Press Escape to resume", 960, 610);
+      else ctx.fillText(gamepadInput.index !== null ? `${gamepadButtonLabel("pause")} to resume` : "Press Escape to resume", 960, 610);
       ctx.textAlign = "left";
     }
 
@@ -3546,7 +3897,8 @@
         ctx.fillStyle = "#ffe078";
         ctx.font = "bold 22px Arial";
         if (!usingGamepad || selected) {
-          ctx.fillText(usingGamepad ? "SELECT [A / CROSS]" : `SELECT [${i + 1}]`, x + cardWidth / 2, y + 350);
+          const confirmLabel = usingGamepad ? gamepadButtonLabel("confirm").toUpperCase() : i + 1;
+          ctx.fillText(`SELECT [${confirmLabel}]`, x + cardWidth / 2, y + 350);
         }
         upgradeCards.push({ x, y, width: cardWidth, height, upgrade });
       }
@@ -3556,10 +3908,10 @@
         drawMenuButton(`${label} (${upgradeRerollsRemaining})`, x, y, width, height);
       }
       if (usingGamepad) {
-        const rerollHint = upgradeRerollsRemaining > 0 ? "  •  X / Square to reroll" : "";
+        const rerollHint = upgradeRerollsRemaining > 0 ? `  •  ${gamepadButtonLabel("reroll")} to reroll` : "";
         ctx.fillStyle = "#b8b5a7";
         ctx.font = "19px Arial";
-        ctx.fillText(`D-pad or left stick to browse${rerollHint}`, WIDTH / 2, 748);
+        ctx.fillText(`Left stick to browse${rerollHint}`, WIDTH / 2, 748);
       }
       ctx.textAlign = "left";
     }
@@ -3580,7 +3932,7 @@
       ctx.fillText(line, x, y);
     }
 
-    function drawGameOverScreen() {
+    function drawGameOverBackground() {
       drawBackground();
 
       for (const star of stars) star.draw();
@@ -3589,31 +3941,164 @@
         if (effect.finalShout) drawExplosion(effect);
       }
       if (player) player.draw();
-
-      ctx.fillStyle = "rgba(0, 0, 0, 0.72)";
-      ctx.fillRect(0, 0, WIDTH, HEIGHT);
-
-      ctx.textAlign = "center";
-      ctx.fillStyle = "#d73535";
-      ctx.font = "76px Arial";
-      ctx.fillText("Game Over", WIDTH / 2, 325);
-
-      ctx.fillStyle = "#f4f0dc";
-      ctx.font = "30px Arial";
-      ctx.fillText(`You survived ${Math.floor(survivalTime)} seconds`, WIDTH / 2, 395);
-      ctx.fillText(`Zombies defeated: ${killCount}`, WIDTH / 2, 438);
-      ctx.font = "24px Arial";
-      ctx.fillText(`${DIFFICULTIES[difficulty].label} best: ${Math.max(killCount, displayedHighScore())} zombies defeated`, WIDTH / 2, 482);
-
-      ctx.fillStyle = "#d73535";
-      ctx.font = "32px Arial";
-      const usingGamepad = gamepadInput.index !== null;
-      ctx.fillText(usingGamepad ? "A / Cross to play again" : "Press SPACE to play again", WIDTH / 2, 535);
-      ctx.fillStyle = "#b8b5a7";
-      ctx.font = "22px Arial";
-      ctx.fillText(usingGamepad ? "B / Circle to return to the menu" : "Press Escape or tap to return to the menu", WIDTH / 2, 580);
-      ctx.textAlign = "left";
     }
+
+    function drawDefeatPortrait() {
+      const context = defeatPortrait.getContext("2d");
+      context.clearRect(0, 0, defeatPortrait.width, defeatPortrait.height);
+      context.save();
+      context.translate(defeatPortrait.width / 2, defeatPortrait.height / 2);
+      context.imageSmoothingEnabled = false;
+
+      const type = deathCause?.type;
+      if (type === "boss") {
+        const boss = Object.create(BossZombie.prototype);
+        boss.phase = "walk";
+        boss.walkCycle = 0;
+        boss.drawBody(false, context);
+      } else if (ZOMBIE_NAMES[type]) {
+        const zombie = Object.create(type === "defender" ? DefenderZombie.prototype : Zombie.prototype);
+        Object.assign(zombie, { type, id: 0, facing: -1, shield: 1, swingTime: 0 });
+        const scale = type === "defender" ? 2.1 : 2.6;
+        context.scale(scale, scale);
+        zombie.drawBody([], context);
+      } else if (deathCause?.attack === "projectile") {
+        context.scale(3.2, 3.2);
+        EnergyBall.prototype.draw.call({ x: 0, y: 0, radius: 9 }, context);
+      } else {
+        context.strokeStyle = "#bd7056";
+        context.lineWidth = 2;
+        context.beginPath();
+        context.arc(0, 0, 60, 0, FULL_CIRCLE);
+        context.stroke();
+        context.fillStyle = "#ffd0ac";
+        context.textAlign = "center";
+        context.textBaseline = "middle";
+        context.font = "bold 62px Arial";
+        context.fillText("?", 0, 0);
+      }
+      context.restore();
+    }
+
+    function showResultStats(id, stats) {
+      const cells = stats.map(([label, value]) => {
+        const cell = document.createElement("div");
+        const term = document.createElement("dt");
+        term.textContent = label;
+        const detail = document.createElement("dd");
+        detail.textContent = value;
+        cell.append(term, detail);
+        return cell;
+      });
+      document.getElementById(id).replaceChildren(...cells);
+    }
+
+    function showRunSummary() {
+      const enemy = ZOMBIE_NAMES[deathCause?.type];
+      document.getElementById("defeatSource").textContent = enemy ? `Defeated by ${enemy}`
+        : deathCause?.attack === "projectile" ? "Energy projectile" : "Unknown attacker";
+      document.getElementById("defeatMessage").textContent =
+        DEATH_MESSAGES[deathCause?.attack] ?? "The final hit could not be identified.";
+      document.getElementById("runRecord").hidden = killCount <= previousRunBest;
+      drawDefeatPortrait();
+
+      const seconds = Math.floor(survivalTime);
+      const duration = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+      showResultStats("runStats", [
+        ["Zombies defeated", killCount.toLocaleString()],
+        ["Time survived", duration],
+        ["Difficulty", DIFFICULTIES[difficulty].label],
+        ["Bosses defeated", bossesDefeated.toLocaleString()],
+        ["Personal best", Math.max(killCount, previousRunBest).toLocaleString()],
+        [cardHistory.startScore ? "Cards recorded" : "Cards picked", cardHistory.cards.length.toLocaleString()]
+      ]);
+      showResultStats("runBuildStats", [
+        ["Damage", formatNumber(player.damage)],
+        ["Max health", formatNumber(player.maxHealth)],
+        ["Attack cooldown", `${player.attackCooldown.toFixed(3)}s`],
+        ["Movement speed", formatNumber(player.speed)]
+      ]);
+    }
+
+    function showCardHistory() {
+      const { cards, startScore } = cardHistory;
+      const start = cardsPage * CARDS_PER_PAGE;
+      const page = cards.slice(start, start + CARDS_PER_PAGE);
+      const entries = page.map(({ id, description }) => {
+        const upgrade = UPGRADE_POOL.find(item => item.id === id);
+        const entry = document.createElement("li");
+        entry.className = "picked-card";
+        const rarity = UPGRADE_RARITIES[upgrade?.rarity];
+        if (rarity) entry.style.setProperty("--rarity", rarity.color);
+        const name = document.createElement("strong");
+        name.textContent = upgrade?.name ?? id;
+        const effect = document.createElement("p");
+        effect.textContent = description;
+        entry.append(name, effect);
+        return entry;
+      });
+      document.getElementById("runCardList").replaceChildren(...entries);
+      document.getElementById("runCardsNote").textContent = startScore
+        ? `Card tracking began at ${startScore.toLocaleString()} kills.`
+        : cards.length ? "" : "No upgrade cards picked this run.";
+      document.getElementById("runCardsPagination").hidden = cards.length <= CARDS_PER_PAGE;
+      document.getElementById("runCardsPage").textContent = `${start + 1}–${start + page.length} of ${cards.length}`;
+      resultButtons.previous.disabled = cardsPage === 0;
+      resultButtons.next.disabled = start + page.length >= cards.length;
+    }
+
+    function updateResultsScreen(previousState) {
+      const showing = state === "gameover" || state === "runCards";
+      runResults.hidden = !showing;
+      canvas.inert = showing;
+      if (!showing) {
+        if (previousState === "gameover" || previousState === "runCards") canvas.focus({ preventScroll: true });
+        return;
+      }
+
+      runSummary.hidden = state !== "gameover";
+      runCards.hidden = state !== "runCards";
+      runResults.scrollTop = 0;
+      if (state === "runCards") {
+        runResults.setAttribute("aria-labelledby", "runCardsTitle");
+        showCardHistory();
+        resultButtons.summary.focus({ preventScroll: true });
+      } else {
+        runResults.setAttribute("aria-labelledby", "runResultsTitle");
+        showRunSummary();
+        const button = previousState === "settings" ? resultButtons.settings
+          : previousState === "runCards" ? resultButtons.cards : resultButtons.restart;
+        button.focus({ preventScroll: true });
+      }
+    }
+
+    function availableResultButtons() {
+      if (state === "gameover") return [resultButtons.restart, resultButtons.menu, resultButtons.settings, resultButtons.cards];
+      return [resultButtons.summary, resultButtons.previous, resultButtons.next].filter(button => !button.disabled);
+    }
+
+    runResults.addEventListener("click", event => {
+      const action = event.target.closest("button")?.dataset.resultsAction;
+      if (action === "restart") startGame();
+      else if (action === "menu") setState("menu");
+      else if (action === "settings") {
+        settingsSelection = 0;
+        settingsReturnState = "gameover";
+        setState("settings");
+      } else if (action === "cards") {
+        cardsPage = 0;
+        setState("runCards");
+      } else if (action === "summary") {
+        setState("gameover");
+      } else if (action === "previous" || action === "next") {
+        cardsPage += action === "previous" ? -1 : 1;
+        showCardHistory();
+        if (resultButtons[action].disabled) {
+          const other = action === "previous" ? resultButtons.next : resultButtons.previous;
+          other.focus();
+        }
+      }
+    });
 
     function drawNinjaLogo(x, y) {
       ctx.save();
@@ -3727,6 +4212,11 @@
         return;
       }
 
+      if (state === "controllerLayout") {
+        drawControllerLayout();
+        return;
+      }
+
       if (state === "joystickLayout") {
         drawBackground();
         return;
@@ -3737,8 +4227,8 @@
         return;
       }
 
-      if (state === "gameover") {
-        drawGameOverScreen();
+      if (state === "gameover" || state === "runCards") {
+        drawGameOverBackground();
         return;
       }
 
@@ -3847,6 +4337,13 @@
         setState("joystickLayout");
         return;
       }
+      if (action === "controllerLayout") {
+        controllerLayoutDraft = { ...settings.gamepadButtons };
+        controllerLayoutSelection = 0;
+        controllerBindingCapture = null;
+        setState("controllerLayout");
+        return;
+      }
       if (action === "account") {
         openAccountDialog();
         return;
@@ -3862,6 +4359,29 @@
         effectParticles = [];
       }
       saveSettings();
+    }
+
+    function activateControllerLayout(action) {
+      if (action === "reset") {
+        controllerLayoutDraft = { ...DEFAULT_GAMEPAD_BUTTONS };
+        controllerBindingCapture = null;
+      } else if (action === "save") {
+        settings.gamepadButtons = controllerLayoutDraft;
+        saveSettings();
+        controllerLayoutDraft = null;
+        controllerBindingCapture = null;
+        gamepadInput.needsRelease = true;
+        setState("settings");
+      } else if (action === "cancel") {
+        if (controllerBindingCapture) {
+          controllerBindingCapture = null;
+        } else {
+          controllerLayoutDraft = null;
+          setState("settings");
+        }
+      } else if (Object.hasOwn(GAMEPAD_ACTION_LABELS, action)) {
+        controllerBindingCapture = { action, ready: false };
+      }
     }
 
     function activatePauseSelection(index) {
@@ -3896,6 +4416,12 @@
         pauseSelection = next(pauseSelection, PAUSE_MENU_LABELS.length);
       } else if (state === "upgrade" && upgradeChoices.length) {
         upgradeSelection = next(upgradeSelection, upgradeChoices.length);
+      } else if (state === "controllerLayout") {
+        controllerLayoutSelection = next(controllerLayoutSelection, CONTROLLER_LAYOUT_OPTIONS.length);
+      } else if (state === "gameover" || state === "runCards") {
+        const buttons = availableResultButtons();
+        const index = buttons.indexOf(document.activeElement);
+        buttons[index < 0 ? 0 : next(index, buttons.length)].focus();
       }
     }
 
@@ -3905,7 +4431,12 @@
       else if (state === "settings") activateSetting(settingsSelection);
       else if (state === "paused") activatePauseSelection(pauseSelection);
       else if (state === "upgrade") applyUpgrade(upgradeChoices[upgradeSelection]);
-      else if (state === "gameover") startGame();
+      else if (state === "controllerLayout") activateControllerLayout(CONTROLLER_LAYOUT_OPTIONS[controllerLayoutSelection]);
+      else if (state === "gameover" || state === "runCards") {
+        const buttons = availableResultButtons();
+        const selected = buttons.includes(document.activeElement) ? document.activeElement : buttons[0];
+        selected.click();
+      }
       else if (state === "quit") setState("menu");
     }
 
@@ -3925,10 +4456,14 @@
       } else if (state === "joystickLayout") {
         joystickLayoutDraft = null;
         setState("settings");
+      } else if (state === "controllerLayout") {
+        activateControllerLayout("cancel");
       } else if (state === "settings") {
         setState(settingsReturnState);
       } else if (state === "paused") {
         togglePause();
+      } else if (state === "runCards") {
+        setState("gameover");
       } else if (state === "quit" || state === "gameover") {
         setState("menu");
       }
@@ -3950,8 +4485,10 @@
     }
 
     function navigateWithGamepad(timestamp, stick, dpad) {
-      const horizontal = state === "difficulty" || state === "upgrade";
-      if (!horizontal && state !== "menu" && state !== "paused" && state !== "settings") return;
+      const twoAxisMenu = state === "gameover" || state === "runCards" || state === "controllerLayout";
+      const horizontal = state === "difficulty" || state === "upgrade" ||
+        (twoAxisMenu && (dpad.x !== 0 || !dpad.y && Math.abs(stick.x) > Math.abs(stick.y)));
+      if (!horizontal && !twoAxisMenu && state !== "menu" && state !== "paused" && state !== "settings") return;
       const axis = horizontal ? stick.x : stick.y;
       const digital = horizontal ? dpad.x : dpad.y;
       const direction = digital || (Math.abs(axis) >= GAMEPAD_MENU_THRESHOLD ? Math.sign(axis) : 0);
@@ -3964,6 +4501,27 @@
         moveMenuSelection(direction);
         gamepadInput.menuRepeatAt = timestamp + (directionChanged ? GAMEPAD_MENU_REPEAT_DELAY : GAMEPAD_MENU_REPEAT_RATE);
       }
+    }
+
+    function updateControllerBinding(buttons, previous, left) {
+      const capture = controllerBindingCapture;
+      const movedStick = Math.hypot(left.x, left.y) >= GAMEPAD_MENU_THRESHOLD;
+      if (!capture.ready) {
+        capture.ready = !buttons.some(Boolean) && !movedStick;
+        return;
+      }
+
+      const button = buttons.findIndex((down, index) => down && !previous[index] && index < GAMEPAD_BUTTON_LABELS.length);
+      if (button >= 0) {
+        const { action } = capture;
+        const other = Object.keys(GAMEPAD_ACTION_LABELS).find(key => controllerLayoutDraft[key] === button);
+        if (other) controllerLayoutDraft[other] = controllerLayoutDraft[action];
+        controllerLayoutDraft[action] = button;
+      } else if (!movedStick) {
+        return;
+      }
+      controllerBindingCapture = null;
+      gamepadInput.needsRelease = true;
     }
 
     function updateGamepadInput(timestamp) {
@@ -3990,7 +4548,8 @@
       const samePad = gamepadInput.index === pad.index && gamepadInput.id === pad.id;
       const previous = samePad ? gamepadInput.buttons : [];
       const buttons = Array.from(pad.buttons, button => button.pressed || button.value >= 0.5);
-      const pressed = button => buttons[button] && !previous[button];
+      const bindings = settings.gamepadButtons;
+      const pressed = action => buttons[bindings[action]] && !previous[bindings[action]];
       gamepadInput.index = pad.index;
       gamepadInput.id = pad.id;
       gamepadInput.buttons = buttons;
@@ -4008,29 +4567,33 @@
         gamepadInput.menuDirection = 0;
       }
 
+      if (state === "controllerLayout" && controllerBindingCapture) {
+        updateControllerBinding(buttons, previous, left);
+        return;
+      }
       if (accountDialog.open) {
-        if (pressed(GAMEPAD_BUTTON.back)) accountDialog.close();
+        if (pressed("back")) accountDialog.close();
         return;
       }
       if (state === "paused" && savingRun) return;
 
       const dpad = {
-        x: Number(Boolean(buttons[GAMEPAD_BUTTON.right])) - Number(Boolean(buttons[GAMEPAD_BUTTON.left])),
-        y: Number(Boolean(buttons[GAMEPAD_BUTTON.down])) - Number(Boolean(buttons[GAMEPAD_BUTTON.up]))
+        x: Number(Boolean(buttons[bindings.right])) - Number(Boolean(buttons[bindings.left])),
+        y: Number(Boolean(buttons[bindings.down])) - Number(Boolean(buttons[bindings.up]))
       };
-      if ((state === "playing" || state === "paused") && pressed(GAMEPAD_BUTTON.pause)) {
+      if ((state === "playing" || state === "paused") && pressed("pause")) {
         togglePause();
       } else if (state === "playing") {
         gamepadInput.move = left === centeredStick ? dpad : left;
         gamepadInput.aim = right === centeredStick ? null : right;
-        gamepadInput.fire = buttons[GAMEPAD_BUTTON.fire];
-      } else if (pressed(GAMEPAD_BUTTON.back)) {
+        gamepadInput.fire = buttons[bindings.fire];
+      } else if (pressed("back")) {
         backFromScreen();
-      } else if (state === "upgrade" && pressed(GAMEPAD_BUTTON.reroll)) {
+      } else if (state === "upgrade" && pressed("reroll")) {
         rerollUpgradeCards();
       } else {
         navigateWithGamepad(timestamp, left, dpad);
-        if (pressed(GAMEPAD_BUTTON.confirm)) confirmMenuSelection();
+        if (pressed("confirm")) confirmMenuSelection();
       }
     }
 
@@ -4051,6 +4614,20 @@
         if (event.key === "Escape") backFromScreen();
         return;
       }
+      if (state === "gameover" || state === "runCards" || state === "controllerLayout") {
+        const capturing = state === "controllerLayout" && controllerBindingCapture;
+        if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) {
+          event.preventDefault();
+          if (!capturing) moveMenuSelection(event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : -1);
+        } else if (event.key === "Escape") {
+          event.preventDefault();
+          backFromScreen();
+        } else if (event.key === "Enter" || event.code === "Space") {
+          event.preventDefault();
+          if (!capturing && !event.repeat) confirmMenuSelection();
+        }
+        return;
+      }
       const key = event.key.toLowerCase();
       keys[key] = true;
 
@@ -4069,19 +4646,13 @@
       }
 
       if (event.key === "Enter") {
-        if (state !== "gameover") confirmMenuSelection();
+        confirmMenuSelection();
         return;
       }
 
       if (event.key === "Escape" || key === "p") {
         if (state === "playing") togglePause();
         else backFromScreen();
-        return;
-      }
-
-      if (event.code === "Space" && state === "gameover") {
-        event.preventDefault();
-        startGame();
       }
     });
 
@@ -4201,6 +4772,15 @@
         return;
       }
 
+      if (state === "controllerLayout") {
+        const index = menuButtons.findIndex(button => pointInRect(point, button));
+        if (index >= 0) {
+          controllerLayoutSelection = index;
+          activateControllerLayout(CONTROLLER_LAYOUT_OPTIONS[index]);
+        }
+        return;
+      }
+
       if (state === "paused") {
         const index = pauseButtons.findIndex(button => pointInRect(point, button));
         if (index >= 0) {
@@ -4225,10 +4805,7 @@
         return;
       }
 
-      if (state === "gameover") {
-        setState("menu");
-        return;
-      }
+      if (state === "gameover" || state === "runCards") return;
 
       if (pointInRect(point, hudPauseButton)) {
         togglePause();
@@ -4450,7 +5027,7 @@
     // so cancel the browser's default action only for a rapid second touch.
     let lastTouchEnd = 0;
     gameShell.addEventListener("touchend", event => {
-      if (event.target.closest(".joystick-layout-actions")) return;
+      if (event.target.closest(".joystick-layout-actions, .run-results")) return;
       const now = performance.now();
       if (lastTouchEnd && now - lastTouchEnd < 350) {
         event.preventDefault();
