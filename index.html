@@ -306,8 +306,14 @@
     const PLAYER_MIN_ATTACK_COOLDOWN = 0.001;
     const PLAYER_BASE_PROJECTILE_SPEED = 650;
     const SHURIKEN_TIP_RADIUS = 15;
+    const STICK_TOUCH_MARGIN = 32;
     const ATTACK_DRAG_THRESHOLD = 6;
     const ATTACK_HOLD_DELAY = 120;
+    const GAMEPAD_STICK_DEADZONE = 0.2;
+    const GAMEPAD_MENU_THRESHOLD = 0.5;
+    const GAMEPAD_MENU_REPEAT_DELAY = 350;
+    const GAMEPAD_MENU_REPEAT_RATE = 125;
+    const GAMEPAD_BUTTON = { confirm: 0, back: 1, reroll: 2, fire: 7, pause: 9, up: 12, down: 13, left: 14, right: 15 };
     const MAX_ZOMBIE_SLOWNESS = 0.95;
     const FINAL_SHOUT_HEALTH_THRESHOLD = 0.15;
     const FINAL_SHOUT_COOLDOWN = 30;
@@ -423,6 +429,7 @@
     let nextUpgradeScore = SCORE_UPGRADE_MILESTONES[0];
     let pendingScoreUpgrades = 0;
     let menuSelection = 0;
+    let upgradeSelection = 0;
     let difficulty = "normal";
     let difficultySelection = "normal";
     let settingsSelection = 0;
@@ -460,6 +467,12 @@
     let settings = loadSettings();
     let joystickLayoutDraft = null;
     const touchMove = { x: 0, y: 0 };
+    const centeredStick = { x: 0, y: 0 };
+    const gamepadInput = {
+      index: null, id: null, buttons: [], move: centeredStick, aim: null, fire: false,
+      menuDirection: 0, menuRepeatAt: 0, menuNeedsRelease: false, needsRelease: false
+    };
+    let gamepadAvailable = typeof navigator.getGamepads === "function";
     const menuButtons = [];
     const upgradeCards = [];
     const PAUSE_MENU_LABELS = ["RESUME", "SAVE & EXIT", "RESTART", "SETTINGS", "MAIN MENU"];
@@ -719,6 +732,8 @@
     function setState(nextState) {
       state = nextState;
       quitPointerId = null;
+      gamepadInput.menuNeedsRelease = gamepadInput.index !== null;
+      resetGamepadPlayInput();
       canvas.classList.toggle("difficulty-screen", state === "difficulty");
       const editingLayout = state === "joystickLayout";
       touchControls.classList.toggle("is-hidden", state !== "playing" && !editingLayout);
@@ -792,8 +807,8 @@
         if (keys.w || keys.arrowup) dy -= 1;
         if (keys.s || keys.arrowdown) dy += 1;
 
-        dx += touchMove.x;
-        dy += touchMove.y;
+        dx += touchMove.x + gamepadInput.move.x;
+        dy += touchMove.y + gamepadInput.move.y;
 
         const length = Math.hypot(dx, dy);
         if (length > 1) {
@@ -2401,6 +2416,7 @@
         const drawTier = rollLuckTier();
         return { ...upgrade, drawTier, drawMultiplier: luckMultiplier(drawTier, "score") };
       });
+      upgradeSelection = 0;
       upgradeCards.length = 0;
     }
 
@@ -2991,6 +3007,7 @@
       ctx.fillText(`Zombies defeated: ${killCount}`, WIDTH - 240, 40);
       ctx.fillText(`Time: ${Math.floor(survivalTime)}s`, WIDTH - 240, 68);
       ctx.fillText(`Next upgrade: ${nextUpgradeScore}`, WIDTH - 240, 96);
+      ctx.fillText(`Difficulty: ${DIFFICULTIES[difficulty].label}`, WIDTH - 240, 124);
 
       ctx.fillStyle = "rgba(8, 8, 8, 0.62)";
       ctx.fillRect(hudPauseButton.x, hudPauseButton.y, hudPauseButton.width, hudPauseButton.height);
@@ -3136,7 +3153,11 @@
       }
       ctx.fillStyle = "#d8d4c3";
       ctx.font = "17px Arial";
-      if (!touchInput.matches) ctx.fillText("Use ↑ ↓ and Enter, or click an option", WIDTH / 2, 739);
+      if (gamepadInput.index !== null) {
+        ctx.fillText("D-pad or left stick to navigate  •  A / Cross to select", WIDTH / 2, 739);
+      } else if (!touchInput.matches) {
+        ctx.fillText("Use ↑ ↓ and Enter, or click an option", WIDTH / 2, 739);
+      }
       ctx.fillStyle = "#b8b5a7";
       ctx.font = "16px Arial";
       ctx.fillText(`Version ${APP_VERSION}`, WIDTH / 2, 755);
@@ -3273,10 +3294,14 @@
       }
       const back = drawMenuButton("BACK", WIDTH / 2 - 105, 650, 210, 54);
       menuButtons.push({ ...back, action: "back" });
-      if (!touchInput.matches) {
+      const usingGamepad = gamepadInput.index !== null;
+      if (usingGamepad || !touchInput.matches) {
         ctx.fillStyle = "#b8b5a7";
         ctx.font = "21px Arial";
-        ctx.fillText("← → to choose   •   Enter to start   •   Escape to go back", WIDTH / 2, 752);
+        const hint = usingGamepad
+          ? "D-pad or left stick to choose  •  A / Cross to start  •  B / Circle to go back"
+          : "← → to choose   •   Enter to start   •   Escape to go back";
+        ctx.fillText(hint, WIDTH / 2, 752);
       }
       ctx.textAlign = "left";
     }
@@ -3319,7 +3344,7 @@
       ctx.fillStyle = "#b8b5a7";
       ctx.font = "19px Arial";
       if (!hasTouchOptions) ctx.fillText("Particles control blood and all elemental effect visuals.", WIDTH / 2, 590);
-      ctx.fillText("Press Escape to return", WIDTH / 2, 710);
+      ctx.fillText(gamepadInput.index !== null ? "B / Circle to return" : "Press Escape to return", WIDTH / 2, 710);
       ctx.textAlign = "left";
     }
 
@@ -3398,7 +3423,7 @@
       ctx.fillStyle = "#aaa695";
       ctx.font = "17px Arial";
       if (pauseMessage) wrapText(pauseMessage, 960, 610, 300, 22);
-      else ctx.fillText("Press Escape to resume", 960, 610);
+      else ctx.fillText(gamepadInput.index !== null ? "Start / Options to resume" : "Press Escape to resume", 960, 610);
       ctx.textAlign = "left";
     }
 
@@ -3473,6 +3498,7 @@
       );
 
       upgradeCards.length = 0;
+      const usingGamepad = gamepadInput.index !== null;
       const cardWidth = 315;
       const gap = 35;
       const startX = (WIDTH - cardWidth * 3 - gap * 2) / 2;
@@ -3488,6 +3514,11 @@
         ctx.lineWidth = 4;
         ctx.fillRect(x, y, cardWidth, height);
         ctx.strokeRect(x, y, cardWidth, height);
+        const selected = usingGamepad && i === upgradeSelection;
+        if (selected) {
+          ctx.strokeStyle = "#ffe078";
+          ctx.strokeRect(x - 7, y - 7, cardWidth + 14, height + 14);
+        }
         if (upgrade.drawTier && upgrade.drawTier !== "normal") {
           const drawLabel = upgrade.drawTier === "luckiest" ? "LUCKIEST DRAW ×3" : "LUCKY DRAW ×2";
           ctx.fillStyle = upgrade.drawTier === "luckiest" ? "#fff0a0" : "#77e4ff";
@@ -3514,12 +3545,21 @@
         wrapText(upgradeDescription(upgrade), x + cardWidth / 2, y + 265, cardWidth - 44, 28);
         ctx.fillStyle = "#ffe078";
         ctx.font = "bold 22px Arial";
-        ctx.fillText(`SELECT [${i + 1}]`, x + cardWidth / 2, y + 350);
+        if (!usingGamepad || selected) {
+          ctx.fillText(usingGamepad ? "SELECT [A / CROSS]" : `SELECT [${i + 1}]`, x + cardWidth / 2, y + 350);
+        }
         upgradeCards.push({ x, y, width: cardWidth, height, upgrade });
       }
       if (upgradeRerollsRemaining > 0) {
         const { x, y, width, height } = upgradeRerollButton;
-        drawMenuButton(`REROLL [R] (${upgradeRerollsRemaining})`, x, y, width, height);
+        const label = usingGamepad ? "REROLL" : "REROLL [R]";
+        drawMenuButton(`${label} (${upgradeRerollsRemaining})`, x, y, width, height);
+      }
+      if (usingGamepad) {
+        const rerollHint = upgradeRerollsRemaining > 0 ? "  •  X / Square to reroll" : "";
+        ctx.fillStyle = "#b8b5a7";
+        ctx.font = "19px Arial";
+        ctx.fillText(`D-pad or left stick to browse${rerollHint}`, WIDTH / 2, 748);
       }
       ctx.textAlign = "left";
     }
@@ -3567,10 +3607,11 @@
 
       ctx.fillStyle = "#d73535";
       ctx.font = "32px Arial";
-      ctx.fillText("Press SPACE to play again", WIDTH / 2, 535);
+      const usingGamepad = gamepadInput.index !== null;
+      ctx.fillText(usingGamepad ? "A / Cross to play again" : "Press SPACE to play again", WIDTH / 2, 535);
       ctx.fillStyle = "#b8b5a7";
       ctx.font = "22px Arial";
-      ctx.fillText("Press Escape or tap to return to the menu", WIDTH / 2, 580);
+      ctx.fillText(usingGamepad ? "B / Circle to return to the menu" : "Press Escape or tap to return to the menu", WIDTH / 2, 580);
       ctx.textAlign = "left";
     }
 
@@ -3760,6 +3801,7 @@
       const dt = Math.min((timestamp - lastTime) / 1000 || 0, 0.05);
       lastTime = timestamp;
 
+      updateGamepadInput(timestamp);
       update(dt);
       draw();
 
@@ -3842,27 +3884,171 @@
       }
     }
 
+    function moveMenuSelection(direction) {
+      const next = (index, count) => (Math.min(index, count - 1) + direction + count) % count;
+      if (state === "menu") {
+        menuSelection = next(menuSelection, mainMenuOptions().length);
+      } else if (state === "difficulty") {
+        difficultySelection = DIFFICULTY_IDS[next(DIFFICULTY_IDS.indexOf(difficultySelection), DIFFICULTY_IDS.length)];
+      } else if (state === "settings") {
+        settingsSelection = next(settingsSelection, settingsOptions().length);
+      } else if (state === "paused") {
+        pauseSelection = next(pauseSelection, PAUSE_MENU_LABELS.length);
+      } else if (state === "upgrade" && upgradeChoices.length) {
+        upgradeSelection = next(upgradeSelection, upgradeChoices.length);
+      }
+    }
+
+    function confirmMenuSelection() {
+      if (state === "menu") activateMainMenu(mainMenuOptions()[menuSelection]?.action);
+      else if (state === "difficulty") activateDifficulty(difficultySelection);
+      else if (state === "settings") activateSetting(settingsSelection);
+      else if (state === "paused") activatePauseSelection(pauseSelection);
+      else if (state === "upgrade") applyUpgrade(upgradeChoices[upgradeSelection]);
+      else if (state === "gameover") startGame();
+      else if (state === "quit") setState("menu");
+    }
+
+    function togglePause() {
+      if (state === "playing") {
+        pauseSelection = 0;
+        pauseMessage = "";
+        setState("paused");
+      } else if (state === "paused") {
+        setState("playing");
+      }
+    }
+
+    function backFromScreen() {
+      if (state === "difficulty") {
+        activateDifficulty("back");
+      } else if (state === "joystickLayout") {
+        joystickLayoutDraft = null;
+        setState("settings");
+      } else if (state === "settings") {
+        setState(settingsReturnState);
+      } else if (state === "paused") {
+        togglePause();
+      } else if (state === "quit" || state === "gameover") {
+        setState("menu");
+      }
+    }
+
+    function readGamepadStick(axes, offset) {
+      const x = axes[offset] || 0;
+      const y = axes[offset + 1] || 0;
+      const length = Math.hypot(x, y);
+      if (length <= GAMEPAD_STICK_DEADZONE) return centeredStick;
+      const strength = (Math.min(1, length) - GAMEPAD_STICK_DEADZONE) / (1 - GAMEPAD_STICK_DEADZONE);
+      return { x: x / length * strength, y: y / length * strength };
+    }
+
+    function resetGamepadPlayInput() {
+      gamepadInput.move = centeredStick;
+      gamepadInput.aim = null;
+      gamepadInput.fire = false;
+    }
+
+    function navigateWithGamepad(timestamp, stick, dpad) {
+      const horizontal = state === "difficulty" || state === "upgrade";
+      if (!horizontal && state !== "menu" && state !== "paused" && state !== "settings") return;
+      const axis = horizontal ? stick.x : stick.y;
+      const digital = horizontal ? dpad.x : dpad.y;
+      const direction = digital || (Math.abs(axis) >= GAMEPAD_MENU_THRESHOLD ? Math.sign(axis) : 0);
+      if (!direction) gamepadInput.menuNeedsRelease = false;
+      if (gamepadInput.menuNeedsRelease) return;
+
+      const directionChanged = direction !== gamepadInput.menuDirection;
+      gamepadInput.menuDirection = direction;
+      if (direction && (directionChanged || timestamp >= gamepadInput.menuRepeatAt)) {
+        moveMenuSelection(direction);
+        gamepadInput.menuRepeatAt = timestamp + (directionChanged ? GAMEPAD_MENU_REPEAT_DELAY : GAMEPAD_MENU_REPEAT_RATE);
+      }
+    }
+
+    function updateGamepadInput(timestamp) {
+      resetGamepadPlayInput();
+      if (!gamepadAvailable) return;
+      let pads;
+      try {
+        pads = navigator.getGamepads();
+      } catch (error) {
+        gamepadAvailable = false;
+        gamepadInput.index = null;
+        return;
+      }
+      const currentPad = pads[gamepadInput.index];
+      const isStandardPad = pad => pad?.connected && pad.mapping === "standard";
+      const pad = isStandardPad(currentPad) ? currentPad : Array.from(pads).find(isStandardPad);
+      if (!pad) {
+        gamepadInput.index = null;
+        gamepadInput.buttons = [];
+        gamepadInput.menuDirection = 0;
+        return;
+      }
+
+      const samePad = gamepadInput.index === pad.index && gamepadInput.id === pad.id;
+      const previous = samePad ? gamepadInput.buttons : [];
+      const buttons = Array.from(pad.buttons, button => button.pressed || button.value >= 0.5);
+      const pressed = button => buttons[button] && !previous[button];
+      gamepadInput.index = pad.index;
+      gamepadInput.id = pad.id;
+      gamepadInput.buttons = buttons;
+      if (!samePad) gamepadInput.menuDirection = 0;
+      if (document.hidden || !document.hasFocus()) {
+        gamepadInput.needsRelease = true;
+        return;
+      }
+
+      const left = readGamepadStick(pad.axes, 0);
+      const right = readGamepadStick(pad.axes, 2);
+      if (gamepadInput.needsRelease) {
+        if (buttons.some(Boolean) || left !== centeredStick || right !== centeredStick) return;
+        gamepadInput.needsRelease = false;
+        gamepadInput.menuDirection = 0;
+      }
+
+      if (accountDialog.open) {
+        if (pressed(GAMEPAD_BUTTON.back)) accountDialog.close();
+        return;
+      }
+      if (state === "paused" && savingRun) return;
+
+      const dpad = {
+        x: Number(Boolean(buttons[GAMEPAD_BUTTON.right])) - Number(Boolean(buttons[GAMEPAD_BUTTON.left])),
+        y: Number(Boolean(buttons[GAMEPAD_BUTTON.down])) - Number(Boolean(buttons[GAMEPAD_BUTTON.up]))
+      };
+      if ((state === "playing" || state === "paused") && pressed(GAMEPAD_BUTTON.pause)) {
+        togglePause();
+      } else if (state === "playing") {
+        gamepadInput.move = left === centeredStick ? dpad : left;
+        gamepadInput.aim = right === centeredStick ? null : right;
+        gamepadInput.fire = buttons[GAMEPAD_BUTTON.fire];
+      } else if (pressed(GAMEPAD_BUTTON.back)) {
+        backFromScreen();
+      } else if (state === "upgrade" && pressed(GAMEPAD_BUTTON.reroll)) {
+        rerollUpgradeCards();
+      } else {
+        navigateWithGamepad(timestamp, left, dpad);
+        if (pressed(GAMEPAD_BUTTON.confirm)) confirmMenuSelection();
+      }
+    }
+
     window.addEventListener("keydown", event => {
       if (accountDialog.open || (state === "paused" && savingRun)) return;
       if (state === "difficulty") {
         if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
           event.preventDefault();
-          const index = DIFFICULTY_IDS.indexOf(difficultySelection);
-          const direction = event.key === "ArrowRight" ? 1 : -1;
-          const count = DIFFICULTY_IDS.length;
-          difficultySelection = DIFFICULTY_IDS[(index + direction + count) % count];
+          moveMenuSelection(event.key === "ArrowRight" ? 1 : -1);
         } else if (event.key === "Enter" && !event.repeat) {
-          activateDifficulty(difficultySelection);
+          confirmMenuSelection();
         } else if (event.key === "Escape") {
-          activateDifficulty("back");
+          backFromScreen();
         }
         return;
       }
       if (state === "joystickLayout") {
-        if (event.key === "Escape") {
-          joystickLayoutDraft = null;
-          setState("settings");
-        }
+        if (event.key === "Escape") backFromScreen();
         return;
       }
       const key = event.key.toLowerCase();
@@ -3875,50 +4061,21 @@
         return;
       }
 
-      if (state === "menu" && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
+      if ((state === "menu" || state === "settings" || state === "paused") &&
+          (event.key === "ArrowUp" || event.key === "ArrowDown")) {
         event.preventDefault();
-        const count = mainMenuOptions().length;
-        const direction = event.key === "ArrowDown" ? 1 : -1;
-        menuSelection = (menuSelection + direction + count) % count;
-        return;
-      }
-
-      if (state === "settings" && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
-        event.preventDefault();
-        const count = settingsOptions().length;
-        const direction = event.key === "ArrowDown" ? 1 : -1;
-        settingsSelection = (settingsSelection + direction + count) % count;
-        return;
-      }
-
-      if (state === "paused" && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
-        event.preventDefault();
-        const count = PAUSE_MENU_LABELS.length;
-        const direction = event.key === "ArrowDown" ? 1 : -1;
-        pauseSelection = (pauseSelection + direction + count) % count;
+        moveMenuSelection(event.key === "ArrowDown" ? 1 : -1);
         return;
       }
 
       if (event.key === "Enter") {
-        if (state === "menu") activateMainMenu(mainMenuOptions()[menuSelection]?.action);
-        else if (state === "settings") activateSetting(settingsSelection);
-        else if (state === "paused") activatePauseSelection(pauseSelection);
-        else if (state === "quit") setState("menu");
+        if (state !== "gameover") confirmMenuSelection();
         return;
       }
 
       if (event.key === "Escape" || key === "p") {
-        if (state === "playing") {
-          pauseSelection = 0;
-          pauseMessage = "";
-          setState("paused");
-        } else if (state === "paused") {
-          setState("playing");
-        } else if (state === "settings") {
-          setState(settingsReturnState);
-        } else if (state === "quit" || state === "gameover") {
-          setState("menu");
-        }
+        if (state === "playing") togglePause();
+        else backFromScreen();
         return;
       }
 
@@ -3956,14 +4113,16 @@
       }
     }
 
-    function attackStickTarget() {
-      const reach = Math.hypot(WIDTH, HEIGHT);
-      return { x: player.x + attackStick.aim.x * reach, y: player.y + attackStick.aim.y * reach };
+    function directionalAttackTarget(direction) {
+      const reach = Math.hypot(WIDTH, HEIGHT) / Math.hypot(direction.x, direction.y);
+      return { x: player.x + direction.x * reach, y: player.y + direction.y * reach };
     }
 
     function drawAttackAim() {
-      if (state !== "playing" || !attackStick.aim) return;
-      const target = attackStickTarget();
+      if (state !== "playing") return;
+      const aim = attackStick.pointerId !== null ? attackStick.aim : (arenaAttack.target ? null : gamepadInput.aim);
+      if (!aim) return;
+      const target = directionalAttackTarget(aim);
       ctx.save();
       ctx.strokeStyle = "rgba(165, 165, 165, 0.5)";
       ctx.lineWidth = SHURIKEN_TIP_RADIUS * 2;
@@ -3979,9 +4138,11 @@
       if (attackStick.pointerId !== null) {
         if (performance.now() < attackStick.autoAimAt) return;
         attackStick.autoAimAt = 0;
-        throwStarAt(attackStick.aim ? attackStickTarget() : getNearestZombiePosition());
+        throwStarAt(attackStick.aim ? directionalAttackTarget(attackStick.aim) : getNearestZombiePosition());
       } else if (arenaAttack.target) {
         throwStarAt(arenaAttack.target);
+      } else if (gamepadInput.aim || gamepadInput.fire) {
+        throwStarAt(gamepadInput.aim ? directionalAttackTarget(gamepadInput.aim) : getNearestZombiePosition());
       }
     }
 
@@ -4070,11 +4231,10 @@
       }
 
       if (pointInRect(point, hudPauseButton)) {
-        pauseSelection = 0;
-        pauseMessage = "";
-        setState("paused");
+        togglePause();
         return;
       }
+      if (startNearbyStickInput(event)) return;
       if (arenaAttack.pointerId !== null) return;
       canvas.setPointerCapture(event.pointerId);
       arenaAttack.pointerId = event.pointerId;
@@ -4182,34 +4342,54 @@
       }
     }
 
+    function startNearbyStickInput(event) {
+      if (event.pointerType !== "touch" || !touchInput.matches || !settings.joystickMovement) return false;
+
+      let closestStick = null;
+      let closestDistance = STICK_TOUCH_MARGIN;
+      for (const stick of [movementStick, attackStick]) {
+        if (stick.pointerId !== null || (stick === attackStick && !settings.attackJoystick)) continue;
+        const { left, top, width, height } = stick.element.getBoundingClientRect();
+        const distance = Math.hypot(event.clientX - (left + width / 2), event.clientY - (top + height / 2)) - width / 2;
+        if (distance > closestDistance) continue;
+        closestStick = stick;
+        closestDistance = distance;
+      }
+      if (!closestStick) return false;
+      startStickInput(closestStick, event);
+      return true;
+    }
+
+    function startStickInput(stick, event) {
+      if (stick.pointerId !== null || event.button !== 0 || (state !== "playing" && state !== "joystickLayout")) return;
+      event.preventDefault();
+      stick.pointerId = event.pointerId;
+      stick.element.setPointerCapture(event.pointerId);
+
+      const rect = stick.element.getBoundingClientRect();
+      stick.centerX = rect.left + rect.width / 2;
+      stick.centerY = rect.top + rect.height / 2;
+      stick.radius = rect.width * 0.34;
+      if (state === "joystickLayout") {
+        stick.grabX = event.clientX - stick.centerX;
+        stick.grabY = event.clientY - stick.centerY;
+        return;
+      }
+
+      const floating = settings.joystickMovement && (stick === movementStick || settings.attackJoystick);
+      if (floating) placeStick(stick, event.clientX, event.clientY);
+      stick.originX = floating || stick === attackStick ? event.clientX : stick.centerX;
+      stick.originY = floating || stick === attackStick ? event.clientY : stick.centerY;
+      if (stick === movementStick) {
+        updateStickInput(stick, event);
+      } else {
+        stick.autoAimAt = settings.attackJoystick ? performance.now() + ATTACK_HOLD_DELAY : 0;
+        continueHeldAttack();
+      }
+    }
+
     function bindStick(stick) {
-      stick.element.addEventListener("pointerdown", event => {
-        if (stick.pointerId !== null || event.button !== 0 || (state !== "playing" && state !== "joystickLayout")) return;
-        event.preventDefault();
-        stick.pointerId = event.pointerId;
-        stick.element.setPointerCapture(event.pointerId);
-
-        const rect = stick.element.getBoundingClientRect();
-        stick.centerX = rect.left + rect.width / 2;
-        stick.centerY = rect.top + rect.height / 2;
-        stick.radius = rect.width * 0.34;
-        if (state === "joystickLayout") {
-          stick.grabX = event.clientX - stick.centerX;
-          stick.grabY = event.clientY - stick.centerY;
-          return;
-        }
-
-        const floating = settings.joystickMovement && (stick === movementStick || settings.attackJoystick);
-        if (floating) placeStick(stick, event.clientX, event.clientY);
-        stick.originX = floating || stick === attackStick ? event.clientX : stick.centerX;
-        stick.originY = floating || stick === attackStick ? event.clientY : stick.centerY;
-        if (stick === movementStick) {
-          updateStickInput(stick, event);
-        } else {
-          stick.autoAimAt = settings.attackJoystick ? performance.now() + ATTACK_HOLD_DELAY : 0;
-          continueHeldAttack();
-        }
-      });
+      stick.element.addEventListener("pointerdown", event => startStickInput(stick, event));
       stick.element.addEventListener("pointermove", event => updateStickInput(stick, event));
 
       function finishInput(event) {
@@ -4281,6 +4461,8 @@
     window.addEventListener("blur", () => {
       for (const key of Object.keys(keys)) keys[key] = false;
       resetTouchInput();
+      gamepadInput.needsRelease = true;
+      resetGamepadPlayInput();
     });
     window.addEventListener("resize", resetTouchInput);
 

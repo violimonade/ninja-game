@@ -14,8 +14,9 @@ Open [the game on GitHub Pages](https://violimonade.github.io/ninja-game/) or op
 
 - **Computer:** Move with **W A S D** or the **arrow keys**. Click or hold in the arena to throw shuriken toward that point.
 - **Touchscreen:** Drag **MOVE** farther from its center to move faster. Tap or hold **ATTACK** to aim at the nearest zombie, or drag it to aim along the gray line. You can also hold in the arena to fire toward that point.
+- **Controller** — Move with the **left stick** or **D-pad**. Aim and fire with the **right stick**, or hold **RT / R2** to fire at the nearest enemy while the right stick is centered. Use **Start / Options** to pause or resume. Navigate menus with the **D-pad** or **left stick**, confirm with **A / Cross**, go back with **B / Circle**, and reroll upgrades with **X / Square**. Press a button after connecting so your browser detects the controller.
 
-On touch devices, use **Settings → Attack Joystick** to toggle drag aiming. With **Joystick Movement** on, the controls follow your thumbs while held and return to their saved positions when released. Use **Joystick Layout** to drag the controls around the arena preview. **Reset** restores the starting positions in the preview, and **Save** applies the layout.
+On touch devices, use **Settings → Attack Joystick** to toggle drag aiming. With **Joystick Movement** on, a touch near **MOVE** or **ATTACK** brings the joystick to your thumb. **ATTACK** moves this way when **Attack Joystick** is also on. The joysticks follow your thumbs while held and return to their saved positions when released. Use **Joystick Layout** to drag the controls around the arena preview. **Reset** restores the starting positions in the preview, and **Save** applies the layout.
 
 Avoid the zombies. They follow you, drain your health when they touch you, and arrive more frequently as you defeat more of them. Your run ends when your health reaches zero. The game reports how many zombies you defeated and how long you survived.
 
