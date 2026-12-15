@@ -20,6 +20,10 @@ In **Settings → Controller Layout**, select an action and press the button you
 
 On touch devices, use **Settings → Attack Joystick** to toggle drag aiming. With **Joystick Movement** on, a touch near **MOVE** or **ATTACK** brings the joystick to your thumb. **ATTACK** moves this way when **Attack Joystick** is also on. The joysticks follow your thumbs while held and return to their saved positions when released. Use **Joystick Layout** to drag the controls around the arena preview. **Reset** restores the starting positions in the preview, and **Save** applies the layout.
 
+Choose **Local Co-op** from the main menu to play together on one screen. Connect and press a button on each controller you plan to use. Pick **Keyboard + Controller** for a keyboard and mouse Player 1 and a controller Player 2, or **Two Controllers** to give both ninjas a controller. Player 1 wears red and Player 2 wears blue.
+
+Co-op doubles zombie spawns. Players share kills and horde milestones and choose their own upgrade cards at the same time. Browse with the controller's up and down directions or use **1–3** to pick a card with the keyboard. To revive a downed teammate, stay inside their ring for three seconds. The run ends when both players go down. Co-op runs are played in one session and have their own best scores on the current browser.
+
 Avoid the zombies. They follow you, drain your health when they touch you, and arrive more frequently as you defeat more of them. Game Over shows what defeated you, your run and combat stats, and any new personal best. Choose **View Cards Picked** to review the upgrades you took during the run.
 
 After 1,000 kills, regular spawns ramp up to 32 spawn events per second on Easy, 64 on Normal, and 128 on Hard at 10,000 kills. Hordes double those rates, and critter packs can add several zombies per spawn.

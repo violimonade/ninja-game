@@ -512,6 +512,14 @@
     const GAMEPAD_MENU_THRESHOLD = 0.5;
     const GAMEPAD_MENU_REPEAT_DELAY = 350;
     const GAMEPAD_MENU_REPEAT_RATE = 125;
+    const COOP_REVIVE_RADIUS = 88;
+    const COOP_REVIVE_TIME = 3;
+    const COOP_REVIVE_PROTECTION = 1.5;
+    const COOP_SETUP_OPTIONS = [
+      { action: "keyboard", label: "KEYBOARD + CONTROLLER", controllers: 1 },
+      { action: "controllers", label: "TWO CONTROLLERS", controllers: 2 },
+      { action: "back", label: "BACK" }
+    ];
     const DEFAULT_GAMEPAD_BUTTONS = { fire: 7, pause: 9, confirm: 0, back: 1, reroll: 2, up: 12, down: 13, left: 14, right: 15 };
     const GAMEPAD_ACTION_LABELS = {
       fire: "Auto-aim attack", pause: "Pause / Resume", confirm: "Select / Confirm", back: "Go back",
@@ -639,6 +647,12 @@
 
     let state = "menu";
     let player;
+    let partner = null;
+    let coopMode = null;
+    let selectedCoopMode = null;
+    let coopSetupSelection = 0;
+    let coopPadIndices = [];
+    let reviveProgress = 0;
     let zombies = [];
     let stars = [];
     let energyBalls = [];
@@ -650,6 +664,7 @@
     let effectParticles = [];
     let combatTexts = [];
     let upgradeChoices = [];
+    let coopUpgradeOffers = [];
     let cardHistory = { cards: [], startScore: 0 };
     let cardsPage = 0;
     let deathCause = null;
@@ -708,12 +723,16 @@
       index: null, id: null, buttons: [], move: centeredStick, aim: null, fire: false,
       menuDirection: 0, menuRepeatAt: 0, menuNeedsRelease: false, needsRelease: false
     };
+    const coopInputs = [0, 1].map(() => ({ move: centeredStick, aim: null, fire: false, pauseHeld: false }));
+    let connectedGamepads = [];
     let gamepadAvailable = typeof navigator.getGamepads === "function";
     const menuButtons = [];
     const upgradeCards = [];
     const PAUSE_MENU_LABELS = ["RESUME", "SAVE & EXIT", "RESTART", "SETTINGS", "MAIN MENU"];
+    const COOP_PAUSE_MENU_LABELS = ["RESUME", "RESTART", "SETTINGS", "MAIN MENU"];
     const pauseButtons = [];
     const hudPauseButton = { x: WIDTH / 2 - 66, y: 20, width: 132, height: 42 };
+    const coopPauseButton = { ...hudPauseButton, y: HEIGHT - 56 };
     const upgradeRerollButton = { x: WIDTH / 2 - 150, y: 650, width: 300, height: 58 };
     const arenaAttack = { pointerId: null, target: null };
     let quitPointerId = null;
@@ -985,9 +1004,11 @@
       quitPointerId = null;
       gamepadInput.menuNeedsRelease = gamepadInput.index !== null;
       resetGamepadPlayInput();
+      if (partner) gamepadInput.needsRelease = true;
       canvas.classList.toggle("difficulty-screen", state === "difficulty");
       const editingLayout = state === "joystickLayout";
-      touchControls.classList.toggle("is-hidden", state !== "playing" && !editingLayout);
+      touchControls.classList.toggle("is-hidden", !editingLayout &&
+        (state !== "playing" || coopMode === "controllers"));
       touchControls.classList.toggle("is-editing", editingLayout);
       attackStick.element.classList.toggle("is-joystick", settings.attackJoystick || editingLayout);
       joystickLayoutActions.hidden = !editingLayout;
@@ -1003,6 +1024,7 @@
         this.speed = 162.5;
         this.maxHealth = 10;
         this.health = this.maxHealth;
+        this.reviveProtection = 0;
         this.damage = 1;
         this.knockback = 1;
         this.armor = 0;
@@ -1049,18 +1071,20 @@
         return Math.max(PLAYER_MIN_ATTACK_COOLDOWN, this.attackCooldown * chargeMultiplier);
       }
 
-      update(dt) {
+      update(dt, input = gamepadInput, useDesktopInput = true) {
         this.finalShoutCooldown = Math.max(0, this.finalShoutCooldown - dt);
-        let dx = 0;
-        let dy = 0;
+        this.reviveProtection = Math.max(0, (this.reviveProtection || 0) - dt);
+        let dx = input.move.x;
+        let dy = input.move.y;
 
-        if (keys.a || keys.arrowleft) dx -= 1;
-        if (keys.d || keys.arrowright) dx += 1;
-        if (keys.w || keys.arrowup) dy -= 1;
-        if (keys.s || keys.arrowdown) dy += 1;
-
-        dx += touchMove.x + gamepadInput.move.x;
-        dy += touchMove.y + gamepadInput.move.y;
+        if (useDesktopInput) {
+          if (keys.a || keys.arrowleft) dx -= 1;
+          if (keys.d || keys.arrowright) dx += 1;
+          if (keys.w || keys.arrowup) dy -= 1;
+          if (keys.s || keys.arrowdown) dy += 1;
+          dx += touchMove.x;
+          dy += touchMove.y;
+        }
 
         const length = Math.hypot(dx, dy);
         if (length > 1) {
@@ -1102,6 +1126,7 @@
       draw() {
         ctx.save();
         ctx.translate(this.x, this.y);
+        if (partner && this.health <= 0) ctx.globalAlpha = 0.42;
 
         ctx.fillStyle = "rgba(0, 0, 0, 0.25)";
         ctx.beginPath();
@@ -1113,7 +1138,7 @@
         ctx.arc(0, 0, this.radius, 0, Math.PI * 2);
         ctx.fill();
 
-        ctx.fillStyle = "#c91f2f";
+        ctx.fillStyle = this === partner ? "#38a9c5" : "#c91f2f";
         ctx.beginPath();
         ctx.ellipse(0, -10, 27, 8, 0, 0, Math.PI * 2);
         ctx.fill();
@@ -1215,14 +1240,14 @@
         this.y += (dy / distance) * this.speed * speedMultiplier * dt;
       }
 
-      attackPlayer() {
+      attackPlayer(target = player) {
         this.attackTimer = this.attackCooldown;
-        hurtPlayer(this.attackDamage, this, this.dashPhase === "dash" ? "dash" : "melee");
+        hurtPlayer(this.attackDamage, this, this.dashPhase === "dash" ? "dash" : "melee", this.type, target);
       }
 
-      takeDamage(damage) {
+      takeDamage(damage, owner = player) {
         this.health -= damage;
-        if (this.health <= 0) defeatZombie(this);
+        if (this.health <= 0) defeatZombie(this, owner);
       }
 
       updateKnockback(dt) {
@@ -1487,14 +1512,14 @@
         super.update(dt, target);
       }
 
-      attackPlayer() {
+      attackPlayer(target = player) {
         this.swingTime = DEFENDER_BATON_SWING_TIME;
-        super.attackPlayer();
+        super.attackPlayer(target);
       }
 
-      takeDamage(damage) {
+      takeDamage(damage, owner = player) {
         if (this.shield <= 0) {
-          super.takeDamage(damage);
+          super.takeDamage(damage, owner);
           return;
         }
 
@@ -1690,7 +1715,7 @@
           this.y = clamp(nextY, this.radius, HEIGHT - this.radius);
           if (!this.dashHit && Math.hypot(target.x - this.x, target.y - this.y) < this.radius + target.radius) {
             this.dashHit = true;
-            hurtPlayer(this.attackDamage, this, "dash");
+            hurtPlayer(this.attackDamage, this, "dash", this.type, target);
           }
           if (this.phaseTime >= 0.8 || this.x !== nextX || this.y !== nextY) {
             this.phase = "walk";
@@ -1713,7 +1738,7 @@
         this.phaseTime = 0;
         if (this.summonTimer === 0 && roll >= 0.88) {
           this.phase = "summon";
-          this.defendersToSummon = 5 + Math.floor(Math.random() * 11);
+          this.defendersToSummon = (5 + Math.floor(Math.random() * 11)) * (partner ? 2 : 1);
           this.nextDefenderTime = 0.55;
         } else if (roll < 0.24) {
           this.phase = "jumpWindup";
@@ -1737,8 +1762,10 @@
       }
 
       impact(target, radius, damage, attack) {
-        if (Math.hypot(target.x - this.x, target.y - this.y) < radius + target.radius) {
-          hurtPlayer(damage, this, attack);
+        for (const fighter of partner ? [target, target === player ? partner : player] : [target]) {
+          if (Math.hypot(fighter.x - this.x, fighter.y - this.y) < radius + fighter.radius) {
+            hurtPlayer(damage, this, attack, this.type, fighter);
+          }
         }
         for (let i = 0; i < 32; i++) spawnEffectParticle(this, "mud");
         if (settings.screenShake) shakeTime = 0.22;
@@ -1947,9 +1974,10 @@
       update(dt) {
         this.x += this.vx * dt;
         this.y += this.vy * dt;
-        if (Math.hypot(this.x - player.x, this.y - player.y) < this.radius + player.radius) {
+        const target = nearestLivingPlayer(this);
+        if (target && Math.hypot(this.x - target.x, this.y - target.y) < this.radius + target.radius) {
           const sourceType = this.sourceType ?? (this.radius === 12 ? "boss" : null);
-          hurtPlayer(this.damage, null, "projectile", sourceType);
+          hurtPlayer(this.damage, null, "projectile", sourceType, target);
           return false;
         }
         return isInsideArena(this, 64);
@@ -1978,17 +2006,18 @@
     }
 
     class ThrowingStar {
-      constructor(x, y, targetX, targetY, angleOffset = 0, laneOffset = 0, launchDelay = 0) {
+      constructor(x, y, targetX, targetY, angleOffset = 0, laneOffset = 0, launchDelay = 0, owner = player) {
         this.x = x;
         this.y = y;
         this.radius = 12;
-        this.speed = player.projectileSpeed;
-        this.damage = player.damage;
-        this.criticalHit = player.criticalHit;
-        this.knockback = player.knockback;
-        this.piercesLeft = player.pierce;
-        this.ricochetsLeft = player.ricochet;
-        this.bouncesLeft = player.bounce;
+        this.ownerIndex = owner === partner ? 1 : 0;
+        this.speed = owner.projectileSpeed;
+        this.damage = owner.damage;
+        this.criticalHit = owner.criticalHit;
+        this.knockback = owner.knockback;
+        this.piercesLeft = owner.pierce;
+        this.ricochetsLeft = owner.ricochet;
+        this.bouncesLeft = owner.bounce;
         this.canTriggerChain = true;
         this.hitZombieIds = new Set();
         this.rotation = 0;
@@ -2328,8 +2357,21 @@
       return x >= -margin && x <= WIDTH + margin && y >= -margin && y <= HEIGHT + margin;
     }
 
+    function nearestLivingPlayer(point) {
+      if (!partner) return player;
+      if (player.health <= 0) return partner.health > 0 ? partner : null;
+      if (partner.health <= 0) return player;
+      const firstDistance = Math.hypot(point.x - player.x, point.y - player.y);
+      const secondDistance = Math.hypot(point.x - partner.x, point.y - partner.y);
+      return firstDistance <= secondDistance ? player : partner;
+    }
+
     function resetRun() {
       player = new Player();
+      partner = null;
+      coopMode = null;
+      coopPadIndices = [];
+      reviveProgress = 0;
       zombies = [];
       stars = [];
       energyBalls = [];
@@ -2341,6 +2383,7 @@
       effectParticles = [];
       combatTexts = [];
       upgradeChoices = [];
+      coopUpgradeOffers = [];
       cardHistory = { cards: [], startScore: 0 };
       cardsPage = 0;
       deathCause = null;
@@ -2366,12 +2409,22 @@
       mainMenuMessage = "";
     }
 
-    function startGame(nextDifficulty = difficulty) {
-      const saved = accountUser ? currentCheckpoint() : loadGuestCheckpoint();
+    function startGame(nextDifficulty = difficulty, mode = null) {
+      const saved = mode ? null : accountUser ? currentCheckpoint() : loadGuestCheckpoint();
       if (saved) discardCheckpoint({ uid: accountUser?.uid, revision: saved.revision });
       difficulty = nextDifficulty;
       resetRun();
-      for (let i = 0; i < DIFFICULTIES[difficulty].startingZombies; i++) {
+      if (mode) {
+        coopMode = mode;
+        partner = new Player();
+        player.x -= 62;
+        partner.x += 62;
+        coopPadIndices = [mode === "controllers" ? connectedGamepads[0]?.index : null,
+          connectedGamepads[mode === "controllers" ? 1 : 0]?.index];
+        for (const input of coopInputs) input.pauseHeld = false;
+      }
+      const startingZombies = DIFFICULTIES[difficulty].startingZombies * (partner ? 2 : 1);
+      for (let i = 0; i < startingZombies; i++) {
         spawnZombie();
       }
       setState("playing");
@@ -2385,7 +2438,7 @@
         zombies,
         stars: stars.map(star => ({ ...star, hitZombieIds: [...star.hitZombieIds] })),
         energyBalls, chests, consumables, arenaEvent, defeatedBosses,
-        pendingExplosions: pendingExplosions.map(({ x, y }) => ({ x, y })),
+        pendingExplosions: pendingExplosions.map(({ x, y, damage, ownerIndex }) => ({ x, y, damage, ownerIndex })),
         queuedEvents, variantCountdowns, nextZombieId, nextUpgradeScore, pendingScoreUpgrades,
         bossesDefeated, spawnProgress, survivalTime, killCount, cardHistory
       });
@@ -2464,7 +2517,7 @@
     }
 
     async function saveAndExit() {
-      if (savingRun) return;
+      if (savingRun || partner) return;
       savingRun = true;
       pauseMessage = "Saving run…";
       try {
@@ -2556,7 +2609,8 @@
       }
 
       const spitter = edgeSpawnPosition(side, lane, 98);
-      const angle = Math.atan2(player.y - spitter.y, player.x - spitter.x);
+      const target = nearestLivingPlayer(spitter) ?? player;
+      const angle = Math.atan2(target.y - spitter.y, target.x - spitter.x);
       const dx = Math.cos(angle);
       const dy = Math.sin(angle);
       // Put both Defenders ahead of the Spitter, facing the player's approach.
@@ -2600,7 +2654,8 @@
         const type = queuedEvents.shift();
         arenaEvent = { type, warning: EVENT_WARNING_DURATION, remaining: HORDE_DURATION, boss: null };
         if (type === "boss") {
-          arenaEvent.boss = new BossZombie(clamp(player.x, 70, WIDTH - 70), clamp(player.y, 70, HEIGHT - 70));
+          const target = player.health > 0 ? player : partner ?? player;
+          arenaEvent.boss = new BossZombie(clamp(target.x, 70, WIDTH - 70), clamp(target.y, 70, HEIGHT - 70));
           spawnProgress = 0;
         } else if (difficulty === "hard" && killCount > HARD_LATE_SCALING_SCORE) {
           const roll = Math.random();
@@ -2621,8 +2676,10 @@
         if (warningTime > 0 && event.warning === 0) {
           const boss = event.boss;
           zombies.push(boss);
-          if (Math.hypot(player.x - boss.x, player.y - boss.y) < boss.slamRadius + player.radius) {
-            hurtPlayer(boss.attackDamage, boss, "landing");
+          for (const fighter of partner ? [player, partner] : [player]) {
+            if (Math.hypot(fighter.x - boss.x, fighter.y - boss.y) < boss.slamRadius + fighter.radius) {
+              hurtPlayer(boss.attackDamage, boss, "landing", boss.type, fighter);
+            }
           }
           for (let i = 0; i < 32; i++) spawnEffectParticle(boss, "mud");
           if (settings.screenShake) shakeTime = 0.24;
@@ -2700,20 +2757,31 @@
       upgradeLuckTier = source === "score" ? "normal" : rollLuckTier();
       upgradeMultiplier = luckMultiplier(upgradeLuckTier, source);
       upgradePicksRemaining = source === "bossChest" ? 2 : 1;
-      upgradeRerollsRemaining = player.rerollsPerEncounter;
-      dealUpgradeCards();
+      if (partner) {
+        coopUpgradeOffers = [player, partner].map(recipient => ({
+          choices: rollUpgradeChoices(recipient), remaining: upgradePicksRemaining, rerolls: recipient.rerollsPerEncounter,
+          selection: 0, selectedNames: [], input: null
+        }));
+      } else {
+        upgradeRerollsRemaining = player.rerollsPerEncounter;
+        dealUpgradeCards();
+      }
       setState("upgrade");
     }
 
-    function dealUpgradeCards(excludedIds) {
-      const available = UPGRADE_POOL.filter(upgrade => !isUpgradeMaxed(upgrade.id));
+    function rollUpgradeChoices(recipient, excludedIds) {
+      const available = UPGRADE_POOL.filter(upgrade => !isUpgradeMaxed(upgrade.id, recipient));
       const replacements = excludedIds ? available.filter(upgrade => !excludedIds.has(upgrade.id)) : available;
       const pool = replacements.length >= 3 ? replacements : available;
-      upgradeChoices = chooseUpgradeOptions(pool).map(upgrade => {
+      return chooseUpgradeOptions(pool).map(upgrade => {
         if (upgradeSource !== "score") return upgrade;
         const drawTier = rollLuckTier();
         return { ...upgrade, drawTier, drawMultiplier: luckMultiplier(drawTier, "score") };
       });
+    }
+
+    function dealUpgradeCards(excludedIds) {
+      upgradeChoices = rollUpgradeChoices(player, excludedIds);
       upgradeSelection = 0;
       upgradeCards.length = 0;
     }
@@ -2725,6 +2793,15 @@
       dealUpgradeCards(displayedIds);
     }
 
+    function rerollCoopUpgrade(slot) {
+      const offer = coopUpgradeOffers[slot];
+      if (state !== "upgrade" || !offer?.remaining || !offer.rerolls) return;
+      const recipient = slot === 0 ? player : partner;
+      offer.rerolls -= 1;
+      offer.choices = rollUpgradeChoices(recipient, new Set(offer.choices.map(upgrade => upgrade.id)));
+      offer.selection = 0;
+    }
+
     function advanceUpgradeMilestone() {
       const milestoneIndex = SCORE_UPGRADE_MILESTONES.indexOf(nextUpgradeScore);
       if (milestoneIndex >= 0 && milestoneIndex < SCORE_UPGRADE_MILESTONES.length - 1) {
@@ -2734,34 +2811,34 @@
       }
     }
 
-    function isUpgradeMaxed(id) {
-      if (id === "attackSpeed") return player.attackCooldown <= PLAYER_MIN_ATTACK_COOLDOWN + Number.EPSILON;
+    function isUpgradeMaxed(id, recipient = player) {
+      if (id === "attackSpeed") return recipient.attackCooldown <= PLAYER_MIN_ATTACK_COOLDOWN + Number.EPSILON;
       const limit = UPGRADE_STAT_LIMITS[id];
-      return limit !== undefined && player[id] >= limit - Number.EPSILON;
+      return limit !== undefined && recipient[id] >= limit - Number.EPSILON;
     }
 
-    function getUpgradeAmount(upgrade) {
+    function getUpgradeAmount(upgrade, recipient = player) {
       const multiplier = upgradeMultiplier * (upgrade.drawMultiplier || 1);
       let amount = upgrade.value * multiplier;
       if (upgrade.id === "attackSpeed") {
-        const remainingReduction = (1 - PLAYER_MIN_ATTACK_COOLDOWN / player.attackCooldown) * 100;
+        const remainingReduction = (1 - PLAYER_MIN_ATTACK_COOLDOWN / recipient.attackCooldown) * 100;
         return Math.min(amount, remainingReduction);
       }
-      if (upgrade.id === "slowness" && player.slowness === 0) amount = 0.3 * multiplier;
-      if (upgrade.id === "poison" && player.poison === 0) return 0.3 * multiplier;
-      if (upgrade.id === "weakness" && player.weakness === 1) return 0.5 * multiplier;
-      if (upgrade.id === "exploding" && player.exploding === 0) {
+      if (upgrade.id === "slowness" && recipient.slowness === 0) amount = 0.3 * multiplier;
+      if (upgrade.id === "poison" && recipient.poison === 0) return 0.3 * multiplier;
+      if (upgrade.id === "weakness" && recipient.weakness === 1) return 0.5 * multiplier;
+      if (upgrade.id === "exploding" && recipient.exploding === 0) {
         return 1 + (multiplier - 1) * upgrade.value;
       }
-      if (upgrade.id === "chainReaction" && player.chainReaction === 0) {
+      if (upgrade.id === "chainReaction" && recipient.chainReaction === 0) {
         amount = 0.1 + (multiplier - 1) * upgrade.value;
       }
       const limit = UPGRADE_STAT_LIMITS[upgrade.id];
-      return limit === undefined ? amount : clamp(limit - player[upgrade.id], 0, amount);
+      return limit === undefined ? amount : clamp(limit - recipient[upgrade.id], 0, amount);
     }
 
-    function upgradeDescription(upgrade) {
-      const amount = getUpgradeAmount(upgrade);
+    function upgradeDescription(upgrade, recipient = player) {
+      const amount = getUpgradeAmount(upgrade, recipient);
       if (upgrade.id === "damage") return `+${formatNumber(amount)} star damage`;
       if (upgrade.id === "attackSpeed") return `${formatNumber(amount)}% shorter attack cooldown`;
       if (upgrade.id === "projectileSpeed") return `+${amount} projectile speed`;
@@ -2769,7 +2846,7 @@
       if (upgrade.id === "maxHealth") return `+${amount} maximum health`;
       if (upgrade.id === "knockback") return `+${amount} knockback range on hit`;
       if (upgrade.id === "armor") {
-        const reduction = armorDamageReduction(player.armor + amount);
+        const reduction = armorDamageReduction(recipient.armor + amount);
         return `+${amount} Armor (${formatNumber(reduction * 100)}% total damage reduction)`;
       }
       if (upgrade.id === "criticalHit") return `+${formatNumber(amount * 100)}% chance to deal ${CRITICAL_DAMAGE_MULTIPLIER}× damage on hit`;
@@ -2786,64 +2863,89 @@
       if (upgrade.id === "slowness") return `+${formatNumber(amount * 100)}% slow on hit for 3 seconds`;
       if (upgrade.id === "poison") return `+${formatNumber(amount)}x damage per poison tick`;
       if (upgrade.id === "burning") return `+${formatNumber(amount)}x damage per burning tick`;
-      if (upgrade.id === "exploding") return `Enemies explode on death for ${formatNumber(player.exploding + amount)}× your damage`;
-      if (upgrade.id === "chainReaction") return `${formatNumber((player.chainReaction + amount) * 100)}% chance on hit to launch 5 stars`;
+      if (upgrade.id === "exploding") return `Enemies explode on death for ${formatNumber(recipient.exploding + amount)}× your damage`;
+      if (upgrade.id === "chainReaction") return `${formatNumber((recipient.chainReaction + amount) * 100)}% chance on hit to launch 5 stars`;
       if (upgrade.id === "bounce") return `+${amount} wall ${amount === 1 ? "bounce" : "bounces"} per star`;
       if (upgrade.id === "defenders") {
-        return `+${amount} orbiting shuriken. Active for ${DEFENDER_ACTIVE_TIME}s, rests for ${formatNumber(player.defenderRestDuration)}s.`;
+        return `+${amount} orbiting shuriken. Active for ${DEFENDER_ACTIVE_TIME}s, rests for ${formatNumber(recipient.defenderRestDuration)}s.`;
       }
       return `+${formatNumber(amount)}x damage received while weakened`;
     }
 
-    function applyUpgrade(upgrade) {
-      if (state !== "upgrade" || !upgradeChoices.includes(upgrade) || isUpgradeMaxed(upgrade.id)) return;
-      const amount = getUpgradeAmount(upgrade);
-      cardHistory.cards.push({ id: upgrade.id, description: upgradeDescription(upgrade) });
-      if (UPGRADE_STAT_LIMITS[upgrade.id] !== undefined) player[upgrade.id] += amount;
-      if (upgrade.id === "damage") player.damage += amount;
+    function grantUpgrade(upgrade, recipient) {
+      const canHeal = !partner || recipient.health > 0;
+      const amount = getUpgradeAmount(upgrade, recipient);
+      const pick = { id: upgrade.id, description: upgradeDescription(upgrade, recipient) };
+      if (partner) pick.playerNumber = recipient === partner ? 2 : 1;
+      cardHistory.cards.push(pick);
+      if (UPGRADE_STAT_LIMITS[upgrade.id] !== undefined) recipient[upgrade.id] += amount;
+      if (upgrade.id === "damage") recipient.damage += amount;
       if (upgrade.id === "attackSpeed") {
-        player.attackCooldown = Math.max(PLAYER_MIN_ATTACK_COOLDOWN, player.attackCooldown * (1 - amount / 100));
+        recipient.attackCooldown = Math.max(PLAYER_MIN_ATTACK_COOLDOWN, recipient.attackCooldown * (1 - amount / 100));
       }
-      if (upgrade.id === "projectileSpeed") player.projectileSpeed += amount;
-      if (upgrade.id === "speed") player.speed += amount;
-      if (upgrade.id === "knockback") player.knockback += amount;
+      if (upgrade.id === "projectileSpeed") recipient.projectileSpeed += amount;
+      if (upgrade.id === "speed") recipient.speed += amount;
+      if (upgrade.id === "knockback") recipient.knockback += amount;
       if (upgrade.id === "maxHealth") {
-        player.maxHealth += amount;
-        player.health += amount;
+        recipient.maxHealth += amount;
+        if (canHeal) recipient.health += amount;
       }
-      if (upgrade.id === "healthRegeneration") player.healthRegeneration += amount;
-      if (upgrade.id === "lifeSteal") player.lifeSteal += amount;
-      if (upgrade.id === "consumableHealing") player.consumableHealing += amount;
-      if (upgrade.id === "reroll") player.rerollsPerEncounter += amount;
-      if (upgrade.id === "pierce") player.pierce += amount;
+      if (upgrade.id === "healthRegeneration") recipient.healthRegeneration += amount;
+      if (upgrade.id === "lifeSteal") recipient.lifeSteal += amount;
+      if (upgrade.id === "consumableHealing") recipient.consumableHealing += amount;
+      if (upgrade.id === "reroll") recipient.rerollsPerEncounter += amount;
+      if (upgrade.id === "pierce") recipient.pierce += amount;
       if (upgrade.id === "burst") {
-        player.burst += amount;
-        player.attackCharges += amount;
+        recipient.burst += amount;
+        recipient.attackCharges += amount;
       }
-      if (upgrade.id === "moreProjectiles") player.moreProjectiles += amount;
-      if (upgrade.id === "ricochet") player.ricochet += amount;
-      if (upgrade.id === "poison") player.poison += amount;
-      if (upgrade.id === "burning") player.burning += amount;
-      if (upgrade.id === "weakness") player.weakness += amount;
-      if (upgrade.id === "exploding") player.exploding += amount;
-      if (upgrade.id === "bounce") player.bounce += amount;
+      if (upgrade.id === "moreProjectiles") recipient.moreProjectiles += amount;
+      if (upgrade.id === "ricochet") recipient.ricochet += amount;
+      if (upgrade.id === "poison") recipient.poison += amount;
+      if (upgrade.id === "burning") recipient.burning += amount;
+      if (upgrade.id === "weakness") recipient.weakness += amount;
+      if (upgrade.id === "exploding") recipient.exploding += amount;
+      if (upgrade.id === "bounce") recipient.bounce += amount;
       if (upgrade.id === "defenders") {
-        for (let i = 0; i < amount; i++) player.defenders.push({ contacts: new Set(), scale: 0 });
+        for (let i = 0; i < amount; i++) recipient.defenders.push({ contacts: new Set(), scale: 0 });
       }
       if (upgradeSource === "score") {
-        player.maxHealth += 5;
-        player.health += 5;
+        recipient.maxHealth += 5;
+        if (canHeal) recipient.health += 5;
       }
+    }
+
+    function applyUpgrade(upgrade) {
+      if (state !== "upgrade" || partner || !upgrade || !upgradeChoices.includes(upgrade) || isUpgradeMaxed(upgrade.id)) return;
+      grantUpgrade(upgrade, player);
       upgradePicksRemaining -= 1;
       if (upgradePicksRemaining > 0) dealUpgradeCards();
       else setState("playing");
     }
 
-    function defeatZombie(zombie) {
+    function applyCoopUpgrade(slot, index) {
+      const offer = coopUpgradeOffers[slot];
+      if (state !== "upgrade" || !offer?.remaining) return;
+      const upgrade = offer.choices[index];
+      const recipient = slot === 0 ? player : partner;
+      if (!upgrade || isUpgradeMaxed(upgrade.id, recipient)) return;
+      grantUpgrade(upgrade, recipient);
+      offer.selectedNames.push(upgrade.name);
+      offer.remaining -= 1;
+      if (offer.remaining > 0) {
+        offer.choices = rollUpgradeChoices(recipient);
+        offer.selection = 0;
+      }
+      if (coopUpgradeOffers.every(item => item.remaining === 0)) {
+        setState("playing");
+      }
+    }
+
+    function defeatZombie(zombie, owner = player) {
       if (zombie.dead) return;
       zombie.dead = true;
       killCount += 1;
-      player.health = Math.min(player.maxHealth, player.health + player.lifeSteal);
+      if (!partner || owner.health > 0) owner.health = Math.min(owner.maxHealth, owner.health + owner.lifeSteal);
       if (zombie.type === "boss") {
         bossesDefeated += 1;
         defeatedBosses.push(zombie);
@@ -2861,7 +2963,9 @@
       if (zombie.type === "exploder") {
         for (let i = 0; i < 6; i++) fireEnergyBall(zombie, FULL_CIRCLE * i / 6);
       }
-      if (player.exploding > 0) pendingExplosions.push(zombie);
+      if (owner.exploding > 0) {
+        pendingExplosions.push({ x: zombie.x, y: zombie.y, damage: owner.damage * owner.exploding, ownerIndex: owner === partner ? 1 : 0 });
+      }
       queueScoreEvents();
       if (killCount >= nextUpgradeScore) {
         pendingScoreUpgrades += 1;
@@ -2876,15 +2980,15 @@
     }
 
     function resolveExplosions() {
-      const damage = player.damage * player.exploding;
       // Deaths caused by an explosion append to this queue and are resolved in the same frame.
       for (const source of pendingExplosions) {
-        explode(source, EXPLOSION_RADIUS, damage);
+        const owner = source.ownerIndex === 1 && partner ? partner : player;
+        explode(source, EXPLOSION_RADIUS, source.damage ?? owner.damage * owner.exploding, { owner });
       }
       pendingExplosions.length = 0;
     }
 
-    function explode({ x, y }, radius, damage, { knockback = 0, finalShout = false } = {}) {
+    function explode({ x, y }, radius, damage, { knockback = 0, finalShout = false, owner = player } = {}) {
       const duration = finalShout ? FINAL_SHOUT_EFFECT_DURATION : EXPLOSION_DURATION;
       explosionEffects.push({ x, y, radius, life: duration, duration, finalShout });
       for (const zombie of zombies) {
@@ -2892,15 +2996,15 @@
         const dx = zombie.x - x;
         const dy = zombie.y - y;
         if (Math.hypot(dx, dy) >= radius + zombie.radius) continue;
-        damageZombie(zombie, damage);
+        damageZombie(zombie, damage, owner);
         if (knockback > 0 && !zombie.dead) knockBackZombie(zombie, knockback, dx || (dy === 0 ? 1 : 0), dy);
       }
     }
 
-    function damageZombie(zombie, damage) {
+    function damageZombie(zombie, damage, owner = player) {
       if (zombie.dead) return;
       const multiplier = zombie.weaknessTimer > 0 ? zombie.weaknessMultiplier : 1;
-      zombie.takeDamage(damage * multiplier * (1 - zombie.damageReduction));
+      zombie.takeDamage(damage * multiplier * (1 - zombie.damageReduction), owner);
     }
 
     function armorDamageReduction(armor) {
@@ -2908,31 +3012,34 @@
       return Math.min(0.95, 38 * armor / (900 + 31 * armor));
     }
 
-    function hurtPlayer(damage, attacker, attack = "melee", sourceType = attacker?.type) {
-      const damageTaken = damage * (1 - armorDamageReduction(player.armor));
+    function hurtPlayer(damage, attacker, attack = "melee", sourceType = attacker?.type, target = player) {
+      if (target.reviveProtection > 0 || (partner && target.health <= 0)) return;
+      const damageTaken = damage * (1 - armorDamageReduction(target.armor));
       if (damageTaken === 0) return;
-      if (player.dodge > 0 && Math.random() < player.dodge) {
-        combatTexts.push(new CombatText(player.x + 22, player.y - player.radius, "dodged", "#b0e8ff", 17));
+      if (target.dodge > 0 && Math.random() < target.dodge) {
+        combatTexts.push(new CombatText(target.x + 22, target.y - target.radius, "dodged", "#b0e8ff", 17));
         return;
       }
-      const previousHealth = player.health;
-      player.health -= damageTaken;
-      if (previousHealth > 0 && player.health <= 0) deathCause = { type: sourceType, attack };
-      spawnBlood(player.x, player.y, 7, "#c73535");
+      const previousHealth = target.health;
+      target.health -= damageTaken;
+      if (previousHealth > 0 && target.health <= 0) deathCause = { type: sourceType, attack };
+      if (partner) target.health = Math.max(0, target.health);
+      spawnBlood(target.x, target.y, 7, "#c73535");
       if (settings.screenShake) shakeTime = Math.max(shakeTime, attacker?.type === "boss" ? 0.18 : 0.045);
       if (attacker?.type === "boss") {
-        const dx = player.x - attacker.x;
-        const dy = player.y - attacker.y;
+        const dx = target.x - attacker.x;
+        const dy = target.y - attacker.y;
         const distance = Math.hypot(dx, dy);
         const pushX = distance > 0 ? dx / distance : (attack === "dash" ? attacker.dashX : 1);
         const pushY = distance > 0 ? dy / distance : (attack === "dash" ? attacker.dashY : 0);
-        player.knockbackX = 860 * pushX;
-        player.knockbackY = 860 * pushY;
+        target.knockbackX = 860 * pushX;
+        target.knockbackY = 860 * pushY;
       }
-      const shoutThreshold = player.maxHealth * FINAL_SHOUT_HEALTH_THRESHOLD;
-      if (player.finalShoutReady && previousHealth >= shoutThreshold && player.health < shoutThreshold) {
-        player.finalShoutCooldown = FINAL_SHOUT_COOLDOWN;
-        explode(player, FINAL_SHOUT_RADIUS, player.damage * 2, { knockback: player.knockback * 10, finalShout: true });
+      const shoutThreshold = target.maxHealth * FINAL_SHOUT_HEALTH_THRESHOLD;
+      if (target.finalShoutReady && previousHealth >= shoutThreshold && target.health < shoutThreshold) {
+        target.finalShoutCooldown = FINAL_SHOUT_COOLDOWN;
+        explode(target, FINAL_SHOUT_RADIUS, target.damage * 2,
+          { knockback: target.knockback * 10, finalShout: true, owner: target });
         if (settings.screenShake) shakeTime = Math.max(shakeTime, 0.18);
       }
     }
@@ -2945,30 +3052,30 @@
       zombie.knockbackTime = ZOMBIE_KNOCKBACK_DURATION;
     }
 
-    function triggerChainReaction(zombie) {
-      if (player.chainReaction === 0 || Math.random() >= player.chainReaction) return;
+    function triggerChainReaction(zombie, owner = player) {
+      if (owner.chainReaction === 0 || Math.random() >= owner.chainReaction) return;
       const startAngle = Math.random() * FULL_CIRCLE;
       for (let i = 0; i < 5; i++) {
-        const star = new ThrowingStar(zombie.x, zombie.y, zombie.x + 1, zombie.y, startAngle + FULL_CIRCLE * i / 5);
+        const star = new ThrowingStar(zombie.x, zombie.y, zombie.x + 1, zombie.y, startAngle + FULL_CIRCLE * i / 5, 0, 0, owner);
         star.hitZombieIds.add(zombie.id);
         star.canTriggerChain = false;
         stars.push(star);
       }
     }
 
-    function updateDefenders(dt) {
-      if (player.defenders.length === 0) return;
-      const restDuration = player.defenderRestDuration;
+    function updateDefenders(dt, owner = player) {
+      if (owner.defenders.length === 0) return;
+      const restDuration = owner.defenderRestDuration;
       const restScale = restDuration / DEFENDER_REST_TIME;
       const cycleTime = DEFENDER_ACTIVE_TIME + restDuration;
       // Keep rest progress on the base timeline so attack-speed upgrades don't skip the emergence animation.
-      const elapsed = player.defenderTime < DEFENDER_ACTIVE_TIME ? player.defenderTime
-        : DEFENDER_ACTIVE_TIME + (player.defenderTime - DEFENDER_ACTIVE_TIME) * restScale;
+      const elapsed = owner.defenderTime < DEFENDER_ACTIVE_TIME ? owner.defenderTime
+        : DEFENDER_ACTIVE_TIME + (owner.defenderTime - DEFENDER_ACTIVE_TIME) * restScale;
       const time = (elapsed + dt) % cycleTime;
-      player.defenderTime = time < DEFENDER_ACTIVE_TIME ? time
+      owner.defenderTime = time < DEFENDER_ACTIVE_TIME ? time
         : DEFENDER_ACTIVE_TIME + (time - DEFENDER_ACTIVE_TIME) / restScale;
-      const angularSpeed = DEFENDER_ANGULAR_SPEED * player.projectileSpeed / PLAYER_BASE_PROJECTILE_SPEED;
-      player.defenderAngle = (player.defenderAngle + dt * angularSpeed) % FULL_CIRCLE;
+      const angularSpeed = DEFENDER_ANGULAR_SPEED * owner.projectileSpeed / PLAYER_BASE_PROJECTILE_SPEED;
+      owner.defenderAngle = (owner.defenderAngle + dt * angularSpeed) % FULL_CIRCLE;
 
       const active = time >= 0 && time < DEFENDER_ACTIVE_TIME;
       const timeUntilActive = time < 0 ? -time : cycleTime - time;
@@ -2978,12 +3085,12 @@
       const extension = active ? 1 : Math.max(0, 1 - transition / transitionDuration);
       const orbitDistance = DEFENDER_ORBIT_RADIUS * extension;
 
-      for (const [index, defender] of player.defenders.entries()) {
-        const angle = player.defenderAngle + FULL_CIRCLE * index / player.defenders.length;
+      for (const [index, defender] of owner.defenders.entries()) {
+        const angle = owner.defenderAngle + FULL_CIRCLE * index / owner.defenders.length;
         const dx = Math.cos(angle);
         const dy = Math.sin(angle);
-        defender.x = player.x + dx * orbitDistance;
-        defender.y = player.y + dy * orbitDistance;
+        defender.x = owner.x + dx * orbitDistance;
+        defender.y = owner.y + dy * orbitDistance;
         defender.scale = 1.7 * extension;
         if (!active) {
           defender.contacts.clear();
@@ -2994,52 +3101,56 @@
           if (zombie.dead || Math.hypot(zombie.x - defender.x, zombie.y - defender.y) >= 24 + zombie.radius) continue;
           contacts.add(zombie.id);
           if (defender.contacts.has(zombie.id)) continue;
-          damageZombie(zombie, player.damage);
-          if (!zombie.dead) knockBackZombie(zombie, player.knockback, dx, dy);
-          triggerChainReaction(zombie);
+          damageZombie(zombie, owner.damage, owner);
+          if (!zombie.dead) knockBackZombie(zombie, owner.knockback, dx, dy);
+          triggerChainReaction(zombie, owner);
         }
         defender.contacts = contacts;
       }
     }
 
-    function applyStatusEffects(zombie) {
-      if (player.slowness > 0) {
+    function applyStatusEffects(zombie, owner = player) {
+      const ownerIndex = owner === partner ? 1 : 0;
+      if (owner.slowness > 0) {
         zombie.slownessTimer = 3;
-        zombie.slownessAmount = player.slowness;
+        zombie.slownessAmount = owner.slowness;
       }
-      if (player.weakness > 1) {
+      if (owner.weakness > 1) {
         zombie.weaknessTimer = 3;
-        zombie.weaknessMultiplier = player.weakness;
+        zombie.weaknessMultiplier = owner.weakness;
       }
-      if (player.poison > 0 && player.burning > 0) {
+      if (owner.poison > 0 && owner.burning > 0) {
         zombie.poisonTimer = 0;
         zombie.burningTimer = 0;
         zombie.combinedTimer = 4;
         zombie.combinedTickTimer = 1;
-        zombie.combinedDamage = player.damage * (player.poison + player.burning);
+        zombie.combinedOwner = ownerIndex;
+        zombie.combinedDamage = owner.damage * (owner.poison + owner.burning);
         zombie.fireSpreadTimer = 0.2;
       } else {
-        if (player.poison > 0) {
+        if (owner.poison > 0) {
           zombie.poisonTimer = 4;
           zombie.poisonTickTimer = 1;
-          zombie.poisonDamage = player.damage * player.poison;
+          zombie.poisonOwner = ownerIndex;
+          zombie.poisonDamage = owner.damage * owner.poison;
         }
-        if (player.burning > 0) {
+        if (owner.burning > 0) {
           zombie.burningTimer = 2;
           zombie.burningTickTimer = 1;
-          zombie.burningDamage = player.damage * player.burning;
+          zombie.burningOwner = ownerIndex;
+          zombie.burningDamage = owner.damage * owner.burning;
           zombie.fireSpreadTimer = 0.2;
         }
       }
     }
 
-    function updateTimedDamage(zombie, timerProperty, tickProperty, damageProperty, dt) {
+    function updateTimedDamage(zombie, timerProperty, tickProperty, damageProperty, dt, ownerIndex) {
       if (zombie[timerProperty] <= 0 || zombie.dead) return;
       zombie[timerProperty] -= dt;
       zombie[tickProperty] -= dt;
       if (zombie[tickProperty] <= 0) {
         zombie[tickProperty] += 1;
-        damageZombie(zombie, zombie[damageProperty]);
+        damageZombie(zombie, zombie[damageProperty], ownerIndex === 1 && partner ? partner : player);
       }
       zombie[timerProperty] = Math.max(0, zombie[timerProperty]);
     }
@@ -3053,11 +3164,13 @@
           target.combinedTimer = 4;
           target.combinedTickTimer = 1;
           target.combinedDamage = source.combinedDamage;
+          target.combinedOwner = source.combinedOwner;
           target.fireSpreadTimer = 0.35;
         } else if (!combined && target.burningTimer <= 0 && target.combinedTimer <= 0) {
           target.burningTimer = 2;
           target.burningTickTimer = 1;
           target.burningDamage = source.burningDamage;
+          target.burningOwner = source.burningOwner;
           target.fireSpreadTimer = 0.35;
         }
       }
@@ -3069,9 +3182,9 @@
       zombie.weaknessTimer = Math.max(0, zombie.weaknessTimer - dt);
       if (zombie.weaknessTimer === 0) zombie.weaknessMultiplier = 1;
 
-      updateTimedDamage(zombie, "poisonTimer", "poisonTickTimer", "poisonDamage", dt);
-      updateTimedDamage(zombie, "burningTimer", "burningTickTimer", "burningDamage", dt);
-      updateTimedDamage(zombie, "combinedTimer", "combinedTickTimer", "combinedDamage", dt);
+      updateTimedDamage(zombie, "poisonTimer", "poisonTickTimer", "poisonDamage", dt, zombie.poisonOwner);
+      updateTimedDamage(zombie, "burningTimer", "burningTickTimer", "burningDamage", dt, zombie.burningOwner);
+      updateTimedDamage(zombie, "combinedTimer", "combinedTickTimer", "combinedDamage", dt, zombie.combinedOwner);
       if (zombie.dead) return;
 
       if (zombie.burningTimer > 0 || zombie.combinedTimer > 0) {
@@ -3117,7 +3230,61 @@
       const earlyLimit = NORMAL_EARLY_ZOMBIE_SPAWN_LIMIT * enemyScale;
       const baseRate = startingSpawnRate + (earlyLimit - startingSpawnRate) * spawnScore / (1000 + spawnScore);
       const surge = clamp((killCount - ZOMBIE_SPAWN_SURGE_SCORE) / (LATE_GAME_SCORE - ZOMBIE_SPAWN_SURGE_SCORE), 0, 1);
-      return baseRate + (NORMAL_ZOMBIE_SPAWN_LIMIT * enemyScale - baseRate) * surge;
+      const rate = baseRate + (NORMAL_ZOMBIE_SPAWN_LIMIT * enemyScale - baseRate) * surge;
+      return rate * (partner ? 2 : 1);
+    }
+
+    function updateRevive(dt) {
+      const downed = player.health <= 0 ? player : partner.health <= 0 ? partner : null;
+      const teammate = downed === player ? partner : player;
+      if (!downed || teammate.health <= 0 || Math.hypot(downed.x - teammate.x, downed.y - teammate.y) > COOP_REVIVE_RADIUS) {
+        reviveProgress = 0;
+        return;
+      }
+
+      reviveProgress += dt;
+      if (reviveProgress >= COOP_REVIVE_TIME) {
+        downed.health = downed.maxHealth * 0.4;
+        downed.knockbackX = downed.knockbackY = 0;
+        downed.reviveProtection = COOP_REVIVE_PROTECTION;
+        reviveProgress = 0;
+      }
+    }
+
+    function collectRunPickups(fighter) {
+      if (partner && fighter.health <= 0) return false;
+      if (fighter.health < fighter.maxHealth) {
+        const index = consumables.findIndex(consumable =>
+          Math.hypot(consumable.x - fighter.x, consumable.y - fighter.y) < consumable.radius + fighter.radius
+        );
+        if (index >= 0) {
+          consumables.splice(index, 1);
+          fighter.health = Math.min(fighter.maxHealth, fighter.health + fighter.consumableHealing);
+          spawnBlood(fighter.x, fighter.y, 10, "#80bd54");
+        }
+      }
+      const chestIndex = chests.findIndex(chest => Math.hypot(chest.x - fighter.x, chest.y - fighter.y) < chest.radius + fighter.radius);
+      if (chestIndex < 0 || fighter.health <= 0) return false;
+      const [chest] = chests.splice(chestIndex, 1);
+      openUpgrade(chest.source);
+      return true;
+    }
+
+    function recordRunScore() {
+      if (!partner) {
+        previousRunBest = Math.max(displayedHighScore(), loadHighScore(highScoreKey(difficulty, accountUser?.uid)));
+        saveHighScore();
+        return;
+      }
+      const key = `ninja-head-survival-coop-best-${difficulty}`;
+      previousRunBest = loadHighScore(key);
+      if (killCount > previousRunBest) {
+        try {
+          localStorage.setItem(key, String(killCount));
+        } catch (error) {
+          // Co-op remains playable without local storage.
+        }
+      }
     }
 
     function update(dt) {
@@ -3130,7 +3297,12 @@
       survivalTime += dt;
       shakeTime = Math.max(0, shakeTime - dt);
 
-      player.update(dt);
+      if (partner) {
+        if (player.health > 0) player.update(dt, coopInputs[0], coopMode === "keyboard");
+        if (partner.health > 0) partner.update(dt, coopInputs[1], false);
+      } else {
+        player.update(dt);
+      }
       const spawnTime = updateArenaEvent(dt);
       updateDefeatedBosses(dt);
       spawnProgress += spawnTime * zombieSpawnRate();
@@ -3139,7 +3311,9 @@
         spawnZombie();
       }
 
-      continueHeldAttack();
+      if (coopMode === "controllers") fireFromGamepad(player, coopInputs[0]);
+      else continueHeldAttack();
+      if (partner) fireFromGamepad(partner, coopInputs[1]);
 
       for (const particle of bloodParticles) particle.update(dt);
       bloodParticles = bloodParticles.filter(particle => particle.life > 0);
@@ -3151,25 +3325,7 @@
       for (const chest of chests) chest.update(dt);
       for (const consumable of consumables) consumable.update(dt);
 
-      if (player.health < player.maxHealth) {
-        const consumableIndex = consumables.findIndex(consumable =>
-          Math.hypot(consumable.x - player.x, consumable.y - player.y) < consumable.radius + player.radius
-        );
-        if (consumableIndex >= 0) {
-          consumables.splice(consumableIndex, 1);
-          player.health = Math.min(player.maxHealth, player.health + player.consumableHealing);
-          spawnBlood(player.x, player.y, 10, "#80bd54");
-        }
-      }
-
-      const collectedChest = chests.find(chest =>
-        Math.hypot(chest.x - player.x, chest.y - player.y) < chest.radius + player.radius
-      );
-      if (collectedChest && player.health > 0) {
-        chests = chests.filter(chest => chest !== collectedChest);
-        openUpgrade(collectedChest.source);
-        return;
-      }
+      if (collectRunPickups(player) || (partner && collectRunPickups(partner))) return;
 
       for (const star of stars) {
         star.update(dt);
@@ -3181,11 +3337,13 @@
       }
 
       for (const zombie of zombies) {
-        zombie.update(dt, player);
+        const target = nearestLivingPlayer(zombie);
+        if (!target) break;
+        zombie.update(dt, target);
         if (zombie.dead || zombie.type === "boss") continue;
 
-        const touchingPlayer = Math.hypot(zombie.x - player.x, zombie.y - player.y) < zombie.radius + player.radius;
-        if (touchingPlayer && zombie.attackTimer <= 0) zombie.attackPlayer();
+        const touchingPlayer = Math.hypot(zombie.x - target.x, zombie.y - target.y) < zombie.radius + target.radius;
+        if (touchingPlayer && zombie.attackTimer <= 0) zombie.attackPlayer(target);
       }
 
       const activeStars = stars.length;
@@ -3199,11 +3357,12 @@
           const hit = Math.hypot(star.x - zombie.x, star.y - zombie.y) < star.radius + zombie.radius;
           if (hit) {
             star.hitZombieIds.add(zombie.id);
-            applyStatusEffects(zombie);
+            const owner = star.ownerIndex === 1 && partner ? partner : player;
+            applyStatusEffects(zombie, owner);
             const critical = star.criticalHit > 0 && Math.random() < star.criticalHit;
-            damageZombie(zombie, star.damage * (critical ? CRITICAL_DAMAGE_MULTIPLIER : 1));
+            damageZombie(zombie, star.damage * (critical ? CRITICAL_DAMAGE_MULTIPLIER : 1), owner);
             if (!zombie.dead) knockBackZombie(zombie, star.knockback, star.vx, star.vy);
-            if (star.canTriggerChain) triggerChainReaction(zombie);
+            if (star.canTriggerChain) triggerChainReaction(zombie, owner);
             if (critical) showCriticalHit(star, zombie);
             else spawnBlood(star.x, star.y, 6, "#8f1722");
             if (settings.screenShake) shakeTime = Math.max(shakeTime, 0.04);
@@ -3223,20 +3382,21 @@
         }
       }
 
-      updateDefenders(dt);
+      if (!partner || player.health > 0) updateDefenders(dt);
+      if (partner?.health > 0) updateDefenders(dt, partner);
       resolveExplosions();
       stars = stars.filter(star => star.alive);
       zombies = zombies.filter(zombie => !zombie.dead);
 
-      if (player.health <= 0) {
+      if (player.health <= 0 && (!partner || partner.health <= 0)) {
         player.health = 0;
-        previousRunBest = Math.max(displayedHighScore(), loadHighScore(highScoreKey(difficulty, accountUser?.uid)));
-        saveHighScore();
+        recordRunScore();
         if (resumedCheckpoint) discardCheckpoint(resumedCheckpoint);
         setState("gameover");
         return;
       }
 
+      if (partner) updateRevive(dt);
       if (pendingScoreUpgrades > 0) {
         pendingScoreUpgrades -= 1;
         openUpgrade("score");
@@ -3281,6 +3441,10 @@
     }
 
     function drawHud() {
+      if (partner) {
+        if (state === "playing") drawCoopHud();
+        return;
+      }
       const healthWidth = 260;
       const healthPercent = player.health / player.maxHealth;
 
@@ -3331,6 +3495,91 @@
       ctx.fillText(`Stars ready: ${player.attackCharges}/${maxCharges}`, 36, HEIGHT - 39);
       ctx.fillStyle = "#d73535";
       ctx.fillRect(36, HEIGHT - 31, 205 * clamp(rechargePercent, 0, 1), 5);
+    }
+
+    function drawCoopHud() {
+      ctx.textAlign = "left";
+      for (const [index, fighter] of [player, partner].entries()) {
+        const color = index === 0 ? "#da4e57" : "#47b9d1";
+        const x = index === 0 ? 22 : WIDTH - 331;
+        const y = 20;
+        const downed = fighter.health <= 0;
+        ctx.fillStyle = "rgba(12, 10, 9, 0.8)";
+        ctx.fillRect(x, y, 309, 62);
+        ctx.fillStyle = color;
+        ctx.font = "bold 18px Arial";
+        ctx.fillText(`PLAYER ${index + 1}`, x + 12, y + 23);
+        if (!downed) {
+          ctx.fillStyle = "#dbd0c0";
+          ctx.font = "14px Arial";
+          ctx.fillText(`${fighter.attackCharges}/${1 + fighter.burst} stars`, x + 125, y + 23);
+        }
+        ctx.textAlign = "right";
+        ctx.fillStyle = "#f4f0dc";
+        ctx.font = "bold 18px Arial";
+        ctx.fillText(downed ? "DOWN" : `${formatNumber(fighter.health)} / ${formatNumber(fighter.maxHealth)}`, x + 297, y + 23, 106);
+        ctx.textAlign = "left";
+        ctx.fillStyle = "#46342d";
+        ctx.fillRect(x + 12, y + 35, 285, 12);
+        ctx.fillStyle = color;
+        ctx.fillRect(x + 12, y + 35, 285 * clamp(fighter.health / fighter.maxHealth, 0, 1), 12);
+      }
+
+      ctx.fillStyle = "rgba(12, 10, 9, 0.8)";
+      ctx.fillRect(WIDTH / 2 - 200, 20, 400, 62);
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#f4f0dc";
+      ctx.font = "bold 20px Arial";
+      ctx.fillText(`Team kills: ${killCount}  •  Time: ${Math.floor(survivalTime)}s`, WIDTH / 2, 45, 374);
+      ctx.fillStyle = "#dfd3bf";
+      ctx.font = "17px Arial";
+      ctx.fillText(`Next upgrade: ${nextUpgradeScore}  •  Difficulty: ${DIFFICULTIES[difficulty].label}`, WIDTH / 2, 69, 374);
+      drawMenuButton("Ⅱ  PAUSE", coopPauseButton.x, coopPauseButton.y, coopPauseButton.width, coopPauseButton.height);
+      ctx.textAlign = "left";
+    }
+
+    function drawRunFighters() {
+      for (const [index, fighter] of (partner ? [player, partner] : [player]).entries()) {
+        fighter.draw();
+        if (!partner) continue;
+
+        const downed = fighter.health <= 0;
+        ctx.save();
+        const color = index === 0 ? "#ff8c90" : "#83e1f4";
+        if (downed && state === "playing") {
+          ctx.strokeStyle = "#ffd480";
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(fighter.x, fighter.y, COOP_REVIVE_RADIUS, 0, FULL_CIRCLE);
+          ctx.stroke();
+          if (reviveProgress > 0) {
+            ctx.lineWidth = 6;
+            ctx.beginPath();
+            ctx.arc(fighter.x, fighter.y, COOP_REVIVE_RADIUS,
+              -Math.PI / 2, -Math.PI / 2 + FULL_CIRCLE * clamp(reviveProgress / COOP_REVIVE_TIME, 0, 1));
+            ctx.stroke();
+          }
+        } else if (fighter.reviveProtection > 0) {
+          ctx.strokeStyle = color;
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(fighter.x, fighter.y, fighter.radius + 6, 0, FULL_CIRCLE);
+          ctx.stroke();
+        }
+        ctx.fillStyle = color;
+        ctx.strokeStyle = "#15110e";
+        ctx.lineWidth = 4;
+        ctx.textAlign = "center";
+        ctx.font = "bold 16px Arial";
+        const label = downed && state === "playing"
+          ? (reviveProgress > 0 ? `REVIVING ${Math.max(1, Math.ceil(COOP_REVIVE_TIME - reviveProgress))}` : "STAY NEAR TO REVIVE")
+          : `P${index + 1}`;
+        const labelX = clamp(fighter.x, 100, WIDTH - 100);
+        const labelY = Math.max(19, fighter.y - 38);
+        ctx.strokeText(label, labelX, labelY);
+        ctx.fillText(label, labelX, labelY);
+        ctx.restore();
+      }
     }
 
     function drawFinalShoutHeart(x, y) {
@@ -3415,7 +3664,7 @@
       if (currentCheckpoint()) options.push({ action: "continue", label: "CONTINUE" });
       options.push({ action: "play", label: options.length > 0 ? "NEW RUN" : "PLAY" });
       if (!accountUser) options.push({ action: "login", label: "LOG IN" });
-      options.push({ action: "settings", label: "SETTINGS" }, { action: "quit", label: "QUIT" });
+      options.push({ action: "settings", label: "SETTINGS" }, { action: "coop", label: "LOCAL CO-OP" }, { action: "quit", label: "QUIT" });
       return options;
     }
 
@@ -3439,7 +3688,7 @@
       const options = mainMenuOptions();
       menuSelection = Math.min(menuSelection, options.length - 1);
       for (const [index, { action, label }] of options.entries()) {
-        const button = drawMenuButton(label, WIDTH / 2 - 170, 346 + index * 62, 340, 52, menuSelection === index);
+        const button = drawMenuButton(label, WIDTH / 2 - 170, 329 + index * 54, 340, 47, menuSelection === index);
         menuButtons.push({ ...button, action });
       }
 
@@ -3555,6 +3804,29 @@
       ctx.restore();
     }
 
+    function drawCoopSetup() {
+      drawBackground();
+      ctx.fillStyle = "rgba(12, 11, 10, 0.84)";
+      ctx.fillRect(0, 0, WIDTH, HEIGHT);
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#f4f0dc";
+      ctx.font = "bold 58px Arial";
+      ctx.fillText("LOCAL CO-OP", WIDTH / 2, 164);
+      ctx.fillStyle = "#d9cdb6";
+      ctx.font = "24px Arial";
+      ctx.fillText("Share the arena, pick your own upgrades, and revive your partner.", WIDTH / 2, 218);
+      menuButtons.length = 0;
+      for (const [index, { label }] of COOP_SETUP_OPTIONS.entries()) {
+        menuButtons.push(drawMenuButton(label, WIDTH / 2 - 250, 283 + 86 * index, 500, 60, coopSetupSelection === index));
+      }
+      ctx.fillStyle = "#ffe078";
+      ctx.font = "23px Arial";
+      const count = connectedGamepads.length;
+      ctx.fillText(mainMenuMessage || `${count} controller${count === 1 ? "" : "s"} detected. Connect and press a button to join.`,
+        WIDTH / 2, 605);
+      ctx.textAlign = "left";
+    }
+
     function drawDifficultyScreen() {
       drawBackground();
       ctx.fillStyle = "rgba(12, 11, 10, 0.8)";
@@ -3564,6 +3836,11 @@
       ctx.fillStyle = "#f4f0dc";
       ctx.font = "bold 58px Arial";
       ctx.fillText("SELECT DIFFICULTY", WIDTH / 2, 145);
+      if (selectedCoopMode) {
+        ctx.fillStyle = "#ffe078";
+        ctx.font = "bold 20px Arial";
+        ctx.fillText("LOCAL CO-OP", WIDTH / 2, 181);
+      }
 
       menuButtons.length = 0;
       for (const [index, id] of DIFFICULTY_IDS.entries()) {
@@ -3720,9 +3997,44 @@
       ctx.fillText(value, x + width - 15, y + 33);
     }
 
+    function pauseStats(fighter) {
+      return [
+        ["Damage", formatNumber(fighter.damage)],
+        ["Critical hit", `${formatNumber(fighter.criticalHit * 100)}%`, "criticalHit"],
+        ["Knockback range", formatNumber(fighter.knockback)],
+        ["Armor", formatNumber(fighter.armor), "armor"],
+        ["Attack cooldown", `${fighter.attackCooldown.toFixed(3)}s`, "attackSpeed"],
+        ["Projectile speed", formatNumber(fighter.projectileSpeed)],
+        ["Movement speed", formatNumber(fighter.speed)],
+        ["Max health", formatNumber(fighter.maxHealth)],
+        ["Health regeneration", `${formatNumber(fighter.healthRegeneration)}/s`],
+        ["Life steal", `${formatNumber(fighter.lifeSteal)}/kill`],
+        ["Pierce", formatNumber(fighter.pierce)],
+        ["Burst capacity", formatNumber(1 + fighter.burst)],
+        ["Projectiles", formatNumber(1 + fighter.moreProjectiles)],
+        ["Ricochet", formatNumber(fighter.ricochet)],
+        ["Slowness", `${formatNumber(fighter.slowness * 100)}%`, "slowness"],
+        ["Poison tick", `${formatNumber(fighter.poison)}x`],
+        ["Burning tick", `${formatNumber(fighter.burning)}x`],
+        ["Weakness", `${formatNumber(fighter.weakness)}x`],
+        ["Consumable healing", formatNumber(fighter.consumableHealing)],
+        ["Explosion damage", `${formatNumber(fighter.exploding)}x`],
+        ["Chain reaction", `${formatNumber(fighter.chainReaction * 100)}%`, "chainReaction"],
+        ["Wall bounces", fighter.bounce],
+        ["Defenders", fighter.defenders.length],
+        ["Rerolls per encounter", fighter.rerollsPerEncounter],
+        ["Dodge", `${formatNumber(fighter.dodge * 100)}%`, "dodge"],
+        ["Finalshout", fighter.finalShout > 0 ? "Unlocked" : "—", "finalShout"]
+      ];
+    }
+
     function drawPauseScreen() {
       ctx.fillStyle = "rgba(5, 5, 4, 0.84)";
       ctx.fillRect(0, 0, WIDTH, HEIGHT);
+      if (partner) {
+        drawCoopPauseScreen();
+        return;
+      }
       ctx.textAlign = "center";
       ctx.fillStyle = "#f4f0dc";
       ctx.font = "bold 52px Arial";
@@ -3731,34 +4043,7 @@
       ctx.font = "20px Arial";
       ctx.fillText(`${DIFFICULTIES[difficulty].label.toUpperCase()}  •  SCORE ${killCount}  •  NEXT UPGRADE ${nextUpgradeScore}`, WIDTH / 2, 128);
 
-      const stats = [
-        ["Damage", formatNumber(player.damage)],
-        ["Critical hit", `${formatNumber(player.criticalHit * 100)}%`, "criticalHit"],
-        ["Knockback range", formatNumber(player.knockback)],
-        ["Armor", formatNumber(player.armor), "armor"],
-        ["Attack cooldown", `${player.attackCooldown.toFixed(3)}s`, "attackSpeed"],
-        ["Projectile speed", formatNumber(player.projectileSpeed)],
-        ["Movement speed", formatNumber(player.speed)],
-        ["Max health", formatNumber(player.maxHealth)],
-        ["Health regeneration", `${formatNumber(player.healthRegeneration)}/s`],
-        ["Life steal", `${formatNumber(player.lifeSteal)}/kill`],
-        ["Pierce", formatNumber(player.pierce)],
-        ["Burst capacity", formatNumber(1 + player.burst)],
-        ["Projectiles", formatNumber(1 + player.moreProjectiles)],
-        ["Ricochet", formatNumber(player.ricochet)],
-        ["Slowness", `${formatNumber(player.slowness * 100)}%`, "slowness"],
-        ["Poison tick", `${formatNumber(player.poison)}x`],
-        ["Burning tick", `${formatNumber(player.burning)}x`],
-        ["Weakness", `${formatNumber(player.weakness)}x`],
-        ["Consumable healing", formatNumber(player.consumableHealing)],
-        ["Explosion damage", `${formatNumber(player.exploding)}x`],
-        ["Chain reaction", `${formatNumber(player.chainReaction * 100)}%`, "chainReaction"],
-        ["Wall bounces", player.bounce],
-        ["Defenders", player.defenders.length],
-        ["Rerolls per encounter", player.rerollsPerEncounter],
-        ["Dodge", `${formatNumber(player.dodge * 100)}%`, "dodge"],
-        ["Finalshout", player.finalShout > 0 ? "Unlocked" : "—", "finalShout"]
-      ];
+      const stats = pauseStats(player);
       const cellWidth = 310;
       for (let i = 0; i < stats.length; i++) {
         const column = i % 2;
@@ -3775,6 +4060,61 @@
       ctx.font = "17px Arial";
       if (pauseMessage) wrapText(pauseMessage, 960, 610, 300, 22);
       else ctx.fillText(gamepadInput.index !== null ? `${gamepadButtonLabel("pause")} to resume` : "Press Escape to resume", 960, 610);
+      ctx.textAlign = "left";
+    }
+
+    function drawCoopPauseScreen() {
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#f4f0dc";
+      ctx.font = "bold 48px Arial";
+      ctx.fillText("CO-OP PAUSED", WIDTH / 2, 78);
+      ctx.fillStyle = "#d9cdb6";
+      ctx.font = "19px Arial";
+      ctx.fillText(`Team kills: ${killCount}  •  Time: ${Math.floor(survivalTime)}s  •  Next upgrade: ${nextUpgradeScore}  •  ${DIFFICULTIES[difficulty].label}`,
+        WIDTH / 2, 111);
+
+      for (const [slot, fighter] of [player, partner].entries()) {
+        const x = 68 + slot * 554;
+        const width = 510;
+        const accent = slot === 0 ? "#ff8c90" : "#83e1f4";
+        const stats = [
+          ["Health", fighter.health <= 0 ? "Down" : `${formatNumber(fighter.health)} / ${formatNumber(fighter.maxHealth)}`],
+          ...pauseStats(fighter)
+        ];
+        ctx.fillStyle = "#211b17";
+        ctx.fillRect(x, 132, width, 532);
+        ctx.fillStyle = accent;
+        ctx.fillRect(x, 132, width, 3);
+        ctx.textAlign = "left";
+        ctx.font = "bold 26px Arial";
+        ctx.fillText(`PLAYER ${slot + 1}`, x + 17, 166);
+
+        for (const [index, [label, value, upgradeId]] of stats.entries()) {
+          const y = 191 + index * 17.4;
+          if (index % 2 === 0) {
+            ctx.fillStyle = "#2b211b";
+            ctx.fillRect(x + 11, y - 13, width - 22, 17.4);
+          }
+          ctx.textAlign = "left";
+          ctx.fillStyle = "#d1c1af";
+          ctx.font = "15px Arial";
+          ctx.fillText(label, x + 17, y);
+          ctx.textAlign = "right";
+          ctx.fillStyle = isUpgradeMaxed(upgradeId, fighter) ? "#ffe078" : "#fff3dc";
+          ctx.font = "bold 16px Arial";
+          ctx.fillText(value, x + width - 17, y, 246);
+        }
+      }
+
+      pauseButtons.length = 0;
+      for (const [index, label] of COOP_PAUSE_MENU_LABELS.entries()) {
+        pauseButtons.push(drawMenuButton(label, 68 + index * 269, 685, 255, 54, pauseSelection === index));
+      }
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#b8b5a7";
+      ctx.font = "17px Arial";
+      const resume = gamepadInput.index !== null ? gamepadButtonLabel("pause") : "Escape";
+      ctx.fillText(pauseMessage || `Press ${resume} to resume`, WIDTH / 2, 771);
       ctx.textAlign = "left";
     }
 
@@ -3838,6 +4178,10 @@
       const luckLabel = upgradeLuckTier === "normal" ? "" : `${upgradeLuckTier.toUpperCase()} `;
       const title = fromChest ? `${luckLabel}${chestName} ×${upgradeMultiplier}` : "SCORE UPGRADE  •  +5 MAX HEALTH";
       ctx.fillText(title, WIDTH / 2, 118);
+      if (partner) {
+        drawCoopUpgradeScreen();
+        return;
+      }
       ctx.fillStyle = "#f4f0dc";
       ctx.font = "23px Arial";
       ctx.fillText(
@@ -3916,6 +4260,87 @@
       ctx.textAlign = "left";
     }
 
+    function coopUpgradeBounds(slot, index) {
+      return { x: 45 + slot * 590, y: 233 + index * 120, width: 520, height: 108 };
+    }
+
+    function coopRerollBounds(slot) {
+      return { x: 187 + slot * 590, y: 615, width: 236, height: 56 };
+    }
+
+    function drawCoopUpgradeScreen() {
+      ctx.fillStyle = "#745f4a";
+      ctx.fillRect(WIDTH / 2 - 1, 150, 2, 566);
+      for (const [slot, offer] of coopUpgradeOffers.entries()) {
+        const recipient = slot === 0 ? player : partner;
+        const accent = slot === 0 ? "#ff8c90" : "#83e1f4";
+        const center = 305 + slot * 590;
+        ctx.textAlign = "center";
+        ctx.fillStyle = accent;
+        ctx.font = "bold 32px Arial";
+        ctx.fillText(`PLAYER ${slot + 1}`, center, 174);
+        ctx.fillStyle = "#e5d7c6";
+        ctx.font = "21px Arial";
+        if (offer.remaining === 0) {
+          ctx.fillText("READY", center, 210);
+          ctx.font = "bold 26px Arial";
+          for (const [index, name] of offer.selectedNames.entries()) {
+            ctx.fillText(name, center, 317 + index * 44, 488);
+          }
+          ctx.font = "19px Arial";
+          ctx.fillText(`Waiting for Player ${2 - slot}`, center, 541);
+          continue;
+        }
+
+        const pad = coopPadIndices[slot] !== null;
+        const goal = upgradeSource === "bossChest" ? `Choose upgrade ${3 - offer.remaining} of 2` : "Choose one upgrade";
+        ctx.fillText(goal, center, 210);
+        for (const [index, upgrade] of offer.choices.entries()) {
+          const { x, y, width, height } = coopUpgradeBounds(slot, index);
+          const rarity = UPGRADE_RARITIES[upgrade.rarity].color;
+          const selected = index === offer.selection;
+          drawLuckGlow(upgradeSource === "score" ? upgrade.drawTier : upgradeLuckTier, x, y, width, height);
+          ctx.fillStyle = selected ? "#332b25" : "#211e1a";
+          ctx.fillRect(x, y, width, height);
+          ctx.strokeStyle = selected ? accent : "#615044";
+          ctx.lineWidth = selected ? 4 : 2;
+          ctx.strokeRect(x, y, width, height);
+          ctx.fillStyle = rarity;
+          ctx.fillRect(x + 16, y + 19, 57, 70);
+          ctx.textAlign = "center";
+          ctx.fillStyle = "#191513";
+          ctx.font = "bold 14px Arial";
+          ctx.fillText(upgrade.icon, x + 44, y + 57, 47);
+          ctx.textAlign = "left";
+          ctx.fillStyle = "#fff8e6";
+          ctx.font = "bold 24px Arial";
+          ctx.fillText(upgrade.name, x + 89, y + 44, 399);
+          ctx.font = "bold 13px Arial";
+          ctx.fillStyle = rarity;
+          const boost = upgrade.drawMultiplier > 1 ? `  ×${upgrade.drawMultiplier}` : "";
+          ctx.fillText(upgrade.rarity.toUpperCase() + boost, x + 89, y + 20);
+          ctx.textAlign = "right";
+          ctx.fillStyle = accent;
+          if (!pad || selected) ctx.fillText(pad ? gamepadButtonLabel("confirm") : `[${index + 1}]`, x + width - 16, y + 20);
+          ctx.textAlign = "left";
+          ctx.fillStyle = "#e4d8c6";
+          ctx.font = "18px Arial";
+          wrapText(upgradeDescription(upgrade, recipient), x + 89, y + 69, 405, 20);
+        }
+        if (offer.rerolls > 0) {
+          const { x, y, width, height } = coopRerollBounds(slot);
+          drawMenuButton(`REROLL (${offer.rerolls})`, x, y, width, height);
+        }
+        ctx.textAlign = "center";
+        ctx.fillStyle = "#c8bbac";
+        ctx.font = "18px Arial";
+        const hint = pad ? `↑ ↓ to browse  •  ${gamepadButtonLabel("confirm")} to pick${offer.rerolls > 0
+          ? `  •  ${gamepadButtonLabel("reroll")} to reroll` : ""}` : "1–3 to pick  •  R to reroll";
+        ctx.fillText(hint, center, 714, 520);
+      }
+      ctx.textAlign = "left";
+    }
+
     function wrapText(text, x, y, maxWidth, lineHeight) {
       const words = text.split(" ");
       let line = "";
@@ -3940,7 +4365,7 @@
       for (const effect of explosionEffects) {
         if (effect.finalShout) drawExplosion(effect);
       }
-      if (player) player.draw();
+      if (player) drawRunFighters();
     }
 
     function drawDefeatPortrait() {
@@ -3995,24 +4420,31 @@
 
     function showRunSummary() {
       const enemy = ZOMBIE_NAMES[deathCause?.type];
+      document.getElementById("runResultsTitle").textContent = partner ? "Co-op Game Over" : "Game Over";
       document.getElementById("defeatSource").textContent = enemy ? `Defeated by ${enemy}`
         : deathCause?.attack === "projectile" ? "Energy projectile" : "Unknown attacker";
       document.getElementById("defeatMessage").textContent =
         DEATH_MESSAGES[deathCause?.attack] ?? "The final hit could not be identified.";
       document.getElementById("runRecord").hidden = killCount <= previousRunBest;
+      document.getElementById("runRecord").textContent = partner ? "New team best" : "New personal best";
       drawDefeatPortrait();
 
       const seconds = Math.floor(survivalTime);
       const duration = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
       showResultStats("runStats", [
-        ["Zombies defeated", killCount.toLocaleString()],
+        [partner ? "Team kills" : "Zombies defeated", killCount.toLocaleString()],
         ["Time survived", duration],
         ["Difficulty", DIFFICULTIES[difficulty].label],
         ["Bosses defeated", bossesDefeated.toLocaleString()],
-        ["Personal best", Math.max(killCount, previousRunBest).toLocaleString()],
+        [partner ? "Team best" : "Personal best", Math.max(killCount, previousRunBest).toLocaleString()],
         [cardHistory.startScore ? "Cards recorded" : "Cards picked", cardHistory.cards.length.toLocaleString()]
       ]);
-      showResultStats("runBuildStats", [
+      showResultStats("runBuildStats", partner ? [
+        ["P1 damage", formatNumber(player.damage)],
+        ["P1 max health", formatNumber(player.maxHealth)],
+        ["P2 damage", formatNumber(partner.damage)],
+        ["P2 max health", formatNumber(partner.maxHealth)]
+      ] : [
         ["Damage", formatNumber(player.damage)],
         ["Max health", formatNumber(player.maxHealth)],
         ["Attack cooldown", `${player.attackCooldown.toFixed(3)}s`],
@@ -4024,14 +4456,15 @@
       const { cards, startScore } = cardHistory;
       const start = cardsPage * CARDS_PER_PAGE;
       const page = cards.slice(start, start + CARDS_PER_PAGE);
-      const entries = page.map(({ id, description }) => {
+      const entries = page.map(({ id, description, playerNumber }) => {
         const upgrade = UPGRADE_POOL.find(item => item.id === id);
         const entry = document.createElement("li");
         entry.className = "picked-card";
         const rarity = UPGRADE_RARITIES[upgrade?.rarity];
         if (rarity) entry.style.setProperty("--rarity", rarity.color);
         const name = document.createElement("strong");
-        name.textContent = upgrade?.name ?? id;
+        const title = upgrade?.name ?? id;
+        name.textContent = playerNumber ? `P${playerNumber} · ${title}` : title;
         const effect = document.createElement("p");
         effect.textContent = description;
         entry.append(name, effect);
@@ -4079,7 +4512,7 @@
 
     runResults.addEventListener("click", event => {
       const action = event.target.closest("button")?.dataset.resultsAction;
-      if (action === "restart") startGame();
+      if (action === "restart") startGame(difficulty, coopMode);
       else if (action === "menu") setState("menu");
       else if (action === "settings") {
         settingsSelection = 0;
@@ -4207,6 +4640,11 @@
         return;
       }
 
+      if (state === "coopSetup") {
+        drawCoopSetup();
+        return;
+      }
+
       if (state === "settings") {
         drawSettingsScreen();
         return;
@@ -4274,9 +4712,12 @@
         for (const particle of effectParticles) particle.draw();
       }
 
-      player.draw();
-      for (const defender of player.defenders) {
-        if (defender.scale > 0) drawShuriken(defender.x, defender.y, survivalTime * 10, defender.scale, true);
+      drawRunFighters();
+      for (const fighter of partner ? [player, partner] : [player]) {
+        if (partner && fighter.health <= 0) continue;
+        for (const defender of fighter.defenders) {
+          if (defender.scale > 0) drawShuriken(defender.x, defender.y, survivalTime * 10, defender.scale, true);
+        }
       }
       for (const text of combatTexts) text.draw();
       drawHud();
@@ -4302,8 +4743,14 @@
       mainMenuMessage = "";
       if (action === "continue") continueSavedRun();
       if (action === "play") {
+        selectedCoopMode = null;
         difficultySelection = "normal";
         setState("difficulty");
+      }
+      if (action === "coop") {
+        selectedCoopMode = null;
+        coopSetupSelection = 0;
+        setState("coopSetup");
       }
       if (action === "login") openAccountDialog();
       if (action === "settings") {
@@ -4317,16 +4764,40 @@
       }
     }
 
+    function activateCoopSetup(action) {
+      if (action === "back") {
+        setState("menu");
+        return;
+      }
+      const option = COOP_SETUP_OPTIONS.find(item => item.action === action);
+      if (!option) return;
+      if (connectedGamepads.length < option.controllers) {
+        mainMenuMessage = `Connect ${option.controllers === 1 ? "one controller" : "two controllers"} and press a button on each.`;
+        return;
+      }
+      selectedCoopMode = action;
+      difficultySelection = "normal";
+      mainMenuMessage = "";
+      setState("difficulty");
+    }
+
     function activateDifficulty(action) {
       if (action === "back") {
         mainMenuMessage = "";
-        setState("menu");
+        setState(selectedCoopMode ? "coopSetup" : "menu");
       } else if (Object.hasOwn(DIFFICULTIES, action)) {
-        if (accountUser && !accountProgress) {
+        if (selectedCoopMode) {
+          const option = COOP_SETUP_OPTIONS.find(item => item.action === selectedCoopMode);
+          if (connectedGamepads.length < option.controllers) {
+            setState("coopSetup");
+            mainMenuMessage = "Reconnect your controllers to start.";
+            return;
+          }
+        } else if (accountUser && !accountProgress) {
           mainMenuMessage = accountProgressError || "Wait for your saved run to finish syncing.";
           return;
         }
-        startGame(action);
+        startGame(action, selectedCoopMode);
       }
     }
 
@@ -4387,19 +4858,20 @@
     function activatePauseSelection(index) {
       if (savingRun) return;
       pauseMessage = "";
-      if (index === 0) setState("playing");
-      if (index === 1) saveAndExit();
-      if (index === 2) {
-        saveHighScore();
-        startGame();
+      const action = (partner ? COOP_PAUSE_MENU_LABELS : PAUSE_MENU_LABELS)[index];
+      if (action === "RESUME") togglePause();
+      if (action === "SAVE & EXIT") saveAndExit();
+      if (action === "RESTART") {
+        recordRunScore();
+        startGame(difficulty, coopMode);
       }
-      if (index === 3) {
+      if (action === "SETTINGS") {
         settingsSelection = 0;
         settingsReturnState = "paused";
         setState("settings");
       }
-      if (index === 4) {
-        saveHighScore();
+      if (action === "MAIN MENU") {
+        recordRunScore();
         setState("menu");
       }
     }
@@ -4408,12 +4880,14 @@
       const next = (index, count) => (Math.min(index, count - 1) + direction + count) % count;
       if (state === "menu") {
         menuSelection = next(menuSelection, mainMenuOptions().length);
+      } else if (state === "coopSetup") {
+        coopSetupSelection = next(coopSetupSelection, COOP_SETUP_OPTIONS.length);
       } else if (state === "difficulty") {
         difficultySelection = DIFFICULTY_IDS[next(DIFFICULTY_IDS.indexOf(difficultySelection), DIFFICULTY_IDS.length)];
       } else if (state === "settings") {
         settingsSelection = next(settingsSelection, settingsOptions().length);
       } else if (state === "paused") {
-        pauseSelection = next(pauseSelection, PAUSE_MENU_LABELS.length);
+        pauseSelection = next(pauseSelection, (partner ? COOP_PAUSE_MENU_LABELS : PAUSE_MENU_LABELS).length);
       } else if (state === "upgrade" && upgradeChoices.length) {
         upgradeSelection = next(upgradeSelection, upgradeChoices.length);
       } else if (state === "controllerLayout") {
@@ -4427,6 +4901,7 @@
 
     function confirmMenuSelection() {
       if (state === "menu") activateMainMenu(mainMenuOptions()[menuSelection]?.action);
+      else if (state === "coopSetup") activateCoopSetup(COOP_SETUP_OPTIONS[coopSetupSelection].action);
       else if (state === "difficulty") activateDifficulty(difficultySelection);
       else if (state === "settings") activateSetting(settingsSelection);
       else if (state === "paused") activatePauseSelection(pauseSelection);
@@ -4446,6 +4921,10 @@
         pauseMessage = "";
         setState("paused");
       } else if (state === "paused") {
+        if (partner && assignedCoopPads().some((pad, index) => !pad && coopPadIndices[index] !== null)) {
+          pauseMessage = "Reconnect the missing controller, then resume.";
+          return;
+        }
         setState("playing");
       }
     }
@@ -4453,6 +4932,8 @@
     function backFromScreen() {
       if (state === "difficulty") {
         activateDifficulty("back");
+      } else if (state === "coopSetup") {
+        activateCoopSetup("back");
       } else if (state === "joystickLayout") {
         joystickLayoutDraft = null;
         setState("settings");
@@ -4482,13 +4963,19 @@
       gamepadInput.move = centeredStick;
       gamepadInput.aim = null;
       gamepadInput.fire = false;
+      for (const input of coopInputs) {
+        input.move = centeredStick;
+        input.aim = null;
+        input.fire = false;
+      }
     }
 
     function navigateWithGamepad(timestamp, stick, dpad) {
-      const twoAxisMenu = state === "gameover" || state === "runCards" || state === "controllerLayout";
+      const twoAxisMenu = state === "gameover" || state === "runCards" || state === "controllerLayout" ||
+        (state === "paused" && partner);
       const horizontal = state === "difficulty" || state === "upgrade" ||
         (twoAxisMenu && (dpad.x !== 0 || !dpad.y && Math.abs(stick.x) > Math.abs(stick.y)));
-      if (!horizontal && !twoAxisMenu && state !== "menu" && state !== "paused" && state !== "settings") return;
+      if (!horizontal && !twoAxisMenu && state !== "menu" && state !== "paused" && state !== "settings" && state !== "coopSetup") return;
       const axis = horizontal ? stick.x : stick.y;
       const digital = horizontal ? dpad.x : dpad.y;
       const direction = digital || (Math.abs(axis) >= GAMEPAD_MENU_THRESHOLD ? Math.sign(axis) : 0);
@@ -4524,20 +5011,139 @@
       gamepadInput.needsRelease = true;
     }
 
+    function readControllerButtons(pad) {
+      return Array.from(pad.buttons, button => button.pressed || button.value >= 0.5);
+    }
+
+    function controllerDirections(buttons, bindings) {
+      return {
+        x: Number(Boolean(buttons[bindings.right])) - Number(Boolean(buttons[bindings.left])),
+        y: Number(Boolean(buttons[bindings.down])) - Number(Boolean(buttons[bindings.up]))
+      };
+    }
+
+    function assignedCoopPads() {
+      for (const [slot, index] of coopPadIndices.entries()) {
+        if (index === null || connectedGamepads.some(pad => pad.index === index)) continue;
+        const replacement = connectedGamepads.find(pad => !coopPadIndices.includes(pad.index));
+        if (replacement) coopPadIndices[slot] = replacement.index;
+      }
+      return coopPadIndices.map(index => connectedGamepads.find(pad => pad.index === index));
+    }
+
+    function pauseForMissingController() {
+      togglePause();
+      pauseMessage = "Reconnect the missing controller, then resume.";
+    }
+
+    function updateCoopControllers(pads) {
+      if (coopPadIndices.some((index, slot) => index !== null && !pads[slot])) {
+        pauseForMissingController();
+        return;
+      }
+      const current = pads.map(pad => pad && ({
+        buttons: readControllerButtons(pad),
+        left: readGamepadStick(pad.axes, 0),
+        right: readGamepadStick(pad.axes, 2)
+      }));
+      if (gamepadInput.needsRelease) {
+        if (current.some(input => input &&
+            (input.buttons.some(Boolean) || input.left !== centeredStick || input.right !== centeredStick))) return;
+        gamepadInput.needsRelease = false;
+        for (const input of coopInputs) input.pauseHeld = false;
+      }
+
+      const bindings = settings.gamepadButtons;
+      for (const [slot, input] of current.entries()) {
+        if (!input) continue;
+        const control = coopInputs[slot];
+        const pauseHeld = Boolean(input.buttons[bindings.pause]);
+        if (pauseHeld && !control.pauseHeld) {
+          gamepadInput.index = pads[slot].index;
+          togglePause();
+          return;
+        }
+        control.pauseHeld = pauseHeld;
+        control.move = input.left === centeredStick ? controllerDirections(input.buttons, bindings) : input.left;
+        control.aim = input.right === centeredStick ? null : input.right;
+        control.fire = Boolean(input.buttons[bindings.fire]);
+      }
+    }
+
+    function moveCoopUpgradeSelection(offer, direction) {
+      const count = offer.choices.length;
+      if (count) offer.selection = (offer.selection + direction + count) % count;
+    }
+
+    function updateCoopUpgradeControllers(pads, timestamp) {
+      const bindings = settings.gamepadButtons;
+      for (const [slot, offer] of coopUpgradeOffers.entries()) {
+        if (!offer.remaining) continue;
+        const pad = pads[slot];
+        if (!pad) {
+          offer.input = null;
+          continue;
+        }
+        if (offer.input?.index !== pad.index || offer.input?.id !== pad.id) {
+          offer.input = { index: pad.index, id: pad.id, buttons: [], ready: false, direction: 0, repeatAt: 0 };
+        }
+        const input = offer.input;
+        const buttons = readControllerButtons(pad);
+        const previous = input.buttons;
+        input.buttons = buttons;
+        const stick = readGamepadStick(pad.axes, 0);
+        const direction = controllerDirections(buttons, bindings).y ||
+          (Math.abs(stick.y) >= GAMEPAD_MENU_THRESHOLD ? Math.sign(stick.y) : 0);
+        if (!input.ready) {
+          input.ready = !buttons.some(Boolean) && direction === 0;
+          continue;
+        }
+        const changed = direction !== input.direction;
+        input.direction = direction;
+        if (direction && (changed || timestamp >= input.repeatAt)) {
+          moveCoopUpgradeSelection(offer, direction);
+          input.repeatAt = timestamp + (changed ? GAMEPAD_MENU_REPEAT_DELAY : GAMEPAD_MENU_REPEAT_RATE);
+        }
+
+        const pressed = action => buttons[bindings[action]] && !previous[bindings[action]];
+        if (pressed("reroll")) rerollCoopUpgrade(slot);
+        else if (pressed("confirm")) applyCoopUpgrade(slot, offer.selection);
+      }
+    }
+
     function updateGamepadInput(timestamp) {
       resetGamepadPlayInput();
-      if (!gamepadAvailable) return;
-      let pads;
+      if (!gamepadAvailable) {
+        if (partner && state === "playing") pauseForMissingController();
+        return;
+      }
       try {
-        pads = navigator.getGamepads();
+        connectedGamepads = Array.from(navigator.getGamepads()).filter(pad => pad?.connected && pad.mapping === "standard");
       } catch (error) {
         gamepadAvailable = false;
         gamepadInput.index = null;
+        connectedGamepads = [];
+        if (partner && state === "playing") pauseForMissingController();
         return;
       }
-      const currentPad = pads[gamepadInput.index];
-      const isStandardPad = pad => pad?.connected && pad.mapping === "standard";
-      const pad = isStandardPad(currentPad) ? currentPad : Array.from(pads).find(isStandardPad);
+      const coopPads = partner ? assignedCoopPads() : null;
+      if (partner && state === "upgrade") {
+        if (document.hidden || !document.hasFocus()) {
+          for (const offer of coopUpgradeOffers) offer.input = null;
+        } else {
+          updateCoopUpgradeControllers(coopPads, timestamp);
+        }
+        return;
+      }
+      if (partner && state === "playing") {
+        if (document.hidden || !document.hasFocus()) {
+          gamepadInput.needsRelease = true;
+          return;
+        }
+        updateCoopControllers(coopPads);
+        return;
+      }
+      const pad = connectedGamepads.find(pad => pad.index === gamepadInput.index) ?? connectedGamepads[0];
       if (!pad) {
         gamepadInput.index = null;
         gamepadInput.buttons = [];
@@ -4547,7 +5153,7 @@
 
       const samePad = gamepadInput.index === pad.index && gamepadInput.id === pad.id;
       const previous = samePad ? gamepadInput.buttons : [];
-      const buttons = Array.from(pad.buttons, button => button.pressed || button.value >= 0.5);
+      const buttons = readControllerButtons(pad);
       const bindings = settings.gamepadButtons;
       const pressed = action => buttons[bindings[action]] && !previous[bindings[action]];
       gamepadInput.index = pad.index;
@@ -4577,10 +5183,7 @@
       }
       if (state === "paused" && savingRun) return;
 
-      const dpad = {
-        x: Number(Boolean(buttons[bindings.right])) - Number(Boolean(buttons[bindings.left])),
-        y: Number(Boolean(buttons[bindings.down])) - Number(Boolean(buttons[bindings.up]))
-      };
+      const dpad = controllerDirections(buttons, bindings);
       if ((state === "playing" || state === "paused") && pressed("pause")) {
         togglePause();
       } else if (state === "playing") {
@@ -4632,13 +5235,33 @@
       keys[key] = true;
 
       if (state === "upgrade") {
+        if (partner) {
+          if (coopMode !== "keyboard") return;
+          const offer = coopUpgradeOffers[0];
+          if (!offer?.remaining) return;
+          if (key === "arrowup" || key === "arrowdown") {
+            event.preventDefault();
+            moveCoopUpgradeSelection(offer, key === "arrowup" ? -1 : 1);
+          } else if (!event.repeat) {
+            if (key === "r") rerollCoopUpgrade(0);
+            else if (key === "enter") applyCoopUpgrade(0, offer.selection);
+            else if (["1", "2", "3"].includes(key)) applyCoopUpgrade(0, Number(key) - 1);
+          }
+          return;
+        }
         if (event.repeat) return;
         if (key === "r") rerollUpgradeCards();
         else if (["1", "2", "3"].includes(key)) applyUpgrade(upgradeChoices[Number(key) - 1]);
         return;
       }
 
-      if ((state === "menu" || state === "settings" || state === "paused") &&
+      if (state === "paused" && partner && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+        event.preventDefault();
+        moveMenuSelection(event.key === "ArrowRight" ? 1 : -1);
+        return;
+      }
+
+      if ((state === "menu" || state === "settings" || state === "paused" || state === "coopSetup") &&
           (event.key === "ArrowUp" || event.key === "ArrowDown")) {
         event.preventDefault();
         moveMenuSelection(event.key === "ArrowDown" ? 1 : -1);
@@ -4660,61 +5283,73 @@
       keys[event.key.toLowerCase()] = false;
     });
 
-    function throwStarAt(position) {
-      if (state !== "playing" || player.attackCharges <= 0) return;
-      const chargedStars = player.attackCharges;
-      player.attackCharges = 0;
-      player.rechargeTimer = 0;
+    function throwStarAt(position, owner = player) {
+      if (state !== "playing" || owner.attackCharges <= 0 || (partner && owner.health <= 0)) return;
+      const chargedStars = owner.attackCharges;
+      owner.attackCharges = 0;
+      owner.rechargeTimer = 0;
 
-      const projectileCount = 1 + player.moreProjectiles;
+      const projectileCount = 1 + owner.moreProjectiles;
       const spacing = 20;
       for (let burstIndex = 0; burstIndex < chargedStars; burstIndex++) {
         for (let i = 0; i < projectileCount; i++) {
           const lane = (i - (projectileCount - 1) / 2) * spacing;
           stars.push(new ThrowingStar(
-            player.x,
-            player.y,
+            owner.x,
+            owner.y,
             position.x,
             position.y,
             0,
             lane,
-            burstIndex * BURST_LAUNCH_DELAY
+            burstIndex * BURST_LAUNCH_DELAY,
+            owner
           ));
         }
       }
     }
 
-    function directionalAttackTarget(direction) {
+    function directionalAttackTarget(direction, owner = player) {
       const reach = Math.hypot(WIDTH, HEIGHT) / Math.hypot(direction.x, direction.y);
-      return { x: player.x + direction.x * reach, y: player.y + direction.y * reach };
+      return { x: owner.x + direction.x * reach, y: owner.y + direction.y * reach };
     }
 
-    function drawAttackAim() {
-      if (state !== "playing") return;
-      const aim = attackStick.pointerId !== null ? attackStick.aim : (arenaAttack.target ? null : gamepadInput.aim);
+    function drawAimLine(owner, aim) {
       if (!aim) return;
-      const target = directionalAttackTarget(aim);
+      const target = directionalAttackTarget(aim, owner);
       ctx.save();
-      ctx.strokeStyle = "rgba(165, 165, 165, 0.5)";
+      ctx.strokeStyle = owner === partner ? "rgba(77, 188, 219, 0.5)" : "rgba(165, 165, 165, 0.5)";
       ctx.lineWidth = SHURIKEN_TIP_RADIUS * 2;
       ctx.beginPath();
-      ctx.moveTo(player.x, player.y);
+      ctx.moveTo(owner.x, owner.y);
       ctx.lineTo(target.x, target.y);
       ctx.stroke();
       ctx.restore();
     }
 
-    function continueHeldAttack() {
+    function drawAttackAim() {
       if (state !== "playing") return;
+      if (player.health > 0) {
+        const aim = coopMode === "controllers" ? coopInputs[0].aim
+          : attackStick.pointerId !== null ? attackStick.aim : arenaAttack.target ? null : gamepadInput.aim;
+        drawAimLine(player, aim);
+      }
+      if (partner?.health > 0) drawAimLine(partner, coopInputs[1].aim);
+    }
+
+    function fireFromGamepad(owner, input) {
+      if ((!input.aim && !input.fire) || owner.attackCharges <= 0 || (partner && owner.health <= 0)) return;
+      throwStarAt(input.aim ? directionalAttackTarget(input.aim, owner) : getNearestZombiePosition(owner), owner);
+    }
+
+    function continueHeldAttack() {
+      if (state !== "playing" || coopMode === "controllers") return;
       if (attackStick.pointerId !== null) {
         if (performance.now() < attackStick.autoAimAt) return;
         attackStick.autoAimAt = 0;
         throwStarAt(attackStick.aim ? directionalAttackTarget(attackStick.aim) : getNearestZombiePosition());
       } else if (arenaAttack.target) {
         throwStarAt(arenaAttack.target);
-      } else if (gamepadInput.aim || gamepadInput.fire) {
-        throwStarAt(gamepadInput.aim ? directionalAttackTarget(gamepadInput.aim) : getNearestZombiePosition());
-      }
+      } else if (!partner) fireFromGamepad(player, gamepadInput);
     }
 
     function stopArenaAttack(event) {
@@ -4723,18 +5358,18 @@
       arenaAttack.target = null;
     }
 
-    function getNearestZombiePosition() {
-      if (!zombies.length) return { x: player.x + 1, y: player.y };
-      let nearest = zombies[0];
-      let nearestDistance = Math.hypot(nearest.x - player.x, nearest.y - player.y);
-      for (const zombie of zombies.slice(1)) {
-        const distance = Math.hypot(zombie.x - player.x, zombie.y - player.y);
+    function getNearestZombiePosition(owner = player) {
+      let nearest = null;
+      let nearestDistance = Infinity;
+      for (const zombie of zombies) {
+        if (zombie.dead) continue;
+        const distance = Math.hypot(zombie.x - owner.x, zombie.y - owner.y);
         if (distance < nearestDistance) {
           nearest = zombie;
           nearestDistance = distance;
         }
       }
-      return { x: nearest.x, y: nearest.y };
+      return nearest ? { x: nearest.x, y: nearest.y } : { x: owner.x + 1, y: owner.y };
     }
 
     canvas.addEventListener("pointerdown", event => {
@@ -4760,6 +5395,15 @@
       if (state === "difficulty") {
         const button = menuButtons.find(item => pointInRect(point, item));
         if (button) activateDifficulty(button.action);
+        return;
+      }
+
+      if (state === "coopSetup") {
+        const index = menuButtons.findIndex(button => pointInRect(point, button));
+        if (index >= 0) {
+          coopSetupSelection = index;
+          activateCoopSetup(COOP_SETUP_OPTIONS[index]?.action);
+        }
         return;
       }
 
@@ -4796,6 +5440,14 @@
       }
 
       if (state === "upgrade") {
+        if (partner) {
+          const slot = point.x < WIDTH / 2 ? 0 : 1;
+          const offer = coopUpgradeOffers[slot];
+          if (!offer?.remaining) return;
+          if (pointInRect(point, coopRerollBounds(slot))) rerollCoopUpgrade(slot);
+          else applyCoopUpgrade(slot, offer.choices.findIndex((upgrade, index) => pointInRect(point, coopUpgradeBounds(slot, index))));
+          return;
+        }
         if (upgradeRerollsRemaining > 0 && pointInRect(point, upgradeRerollButton)) {
           rerollUpgradeCards();
         } else {
@@ -4807,10 +5459,11 @@
 
       if (state === "gameover" || state === "runCards") return;
 
-      if (pointInRect(point, hudPauseButton)) {
+      if (pointInRect(point, partner ? coopPauseButton : hudPauseButton)) {
         togglePause();
         return;
       }
+      if (coopMode === "controllers") return;
       if (startNearbyStickInput(event)) return;
       if (arenaAttack.pointerId !== null) return;
       canvas.setPointerCapture(event.pointerId);
