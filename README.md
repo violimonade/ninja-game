@@ -76,6 +76,7 @@ After the first load, the game files are cached for offline play. Installing it 
 This is a static project. The game and styles are in `index.html` and the Firebase client is in `accounts.js`. GitHub Actions deploys the repository to GitHub Pages when changes are pushed to `main`.
 
 - Set `APP_VERSION` near the top of the script in `index.html` for each release. It follows **MAJOR.MINOR.PATCH** (for example, `1.0.0` to `1.0.1` for a fix, `1.1.0` for a compatible feature, or `2.0.0` for a breaking change). The version is displayed on the start screen.
+- When changing `APP_VERSION`, add a patch note at the top of the dialog in `index.html` covering the changes since the previous version bump. The Pages workflow fills any missing release entries from commit messages. After committing a version bump, run `node scripts/update-patch-notes.mjs` to generate those entries locally.
 - `manifest.webmanifest` and `icon.svg` provide the installable app details and home screen artwork.
 - `sw.js` caches the app shell and uses the network when available, with a cached page as an offline fallback.
 - The Normal high score uses `ninja-head-survival-high-score` in browser storage. Easy and Hard add `-easy` and `-hard` to the key. Account scores also include the user ID.

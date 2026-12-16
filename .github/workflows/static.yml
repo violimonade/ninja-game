@@ -24,6 +24,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Generate patch notes from release history
+        run: node scripts/update-patch-notes.mjs
       - name: Setup Pages
         uses: actions/configure-pages@v5
       - name: Upload artifact
