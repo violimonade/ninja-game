@@ -486,7 +486,7 @@
   <script src="./accounts.js"></script>
   <script>
     // Update this single value for each release, following MAJOR.MINOR.PATCH.
-    const APP_VERSION = "0.9.1";
+    const APP_VERSION = "0.9.2";
     const HIGH_SCORE_KEY = "ninja-head-survival-high-score";
     const SAVED_RUN_KEY = "ninja-head-survival-run";
     const DISCARDED_RUN_KEY = `${SAVED_RUN_KEY}-discarded`;
@@ -530,7 +530,8 @@
     const WEAPON_SLIDE_TIME = 240;
     const KATANA_ARC = Math.PI * 0.88;
     const KATANA_BASE_RANGE = 108;
-    const KATANA_RANGE_UNIT = 12;
+    const KATANA_STARTING_RANGE = 9;
+    const KATANA_RANGE_UNIT = 15;
     const KATANA_SWING_SECONDS = 0.15;
     const KATANA_ECHO_DELAY = 0.11;
     const KATANA_TRAIL_SECONDS = 0.11;
@@ -810,7 +811,7 @@
       { id: "projectileSpeed", name: "Projectile Speed", icon: "FAST", rarity: "Common", value: 80 },
       { id: "speed", name: "Movement Speed", icon: "MOVE", rarity: "Common", value: 22.5 },
       { id: "maxHealth", name: "Max Health", icon: "HP", rarity: "Common", value: 8 },
-      { id: "healthRegeneration", name: "Health Regeneration", icon: "REGEN", rarity: "Common", value: 0.2 },
+      { id: "healthRegeneration", name: "Health Regeneration", icon: "REGEN", rarity: "Common", value: 0.3 },
       { id: "knockback", name: "Knockback", icon: "PUSH", rarity: "Common", value: 1 },
       { id: "consumableHealing", name: "Consumable Healing", icon: "HEAL", rarity: "Common", value: 5 },
       { id: "lifeSteal", name: "Life Steal", icon: "LIFE", rarity: "Rare", value: 0.5 },
@@ -1115,11 +1116,11 @@
         this.reviveProtection = 0;
         this.weapon = weapon;
         this.damage = weapon === "katana" ? 3 : 1;
-        this.range = KATANA_BASE_RANGE / KATANA_RANGE_UNIT;
+        this.range = KATANA_STARTING_RANGE;
         this.swingSpeed = 1;
         this.echo = 0;
         this.stunning = 0;
-        this.knockback = 1;
+        this.knockback = weapon === "katana" ? 3 : 1;
         this.armor = 0;
         this.criticalHit = 0;
         this.dodge = 0;
@@ -1153,6 +1154,10 @@
 
       get defenderRestDuration() {
         return DEFENDER_REST_TIME * this.attackCooldown / PLAYER_BASE_ATTACK_COOLDOWN;
+      }
+
+      get katanaReach() {
+        return KATANA_BASE_RANGE + (this.range - KATANA_STARTING_RANGE) * KATANA_RANGE_UNIT;
       }
 
       get finalShoutReady() {
@@ -5847,7 +5852,7 @@
       const echoAt = allowEcho && owner.echo > 0 && Math.random() < owner.echo ? duration + KATANA_ECHO_DELAY : null;
       katanaSwings.push({
         ownerIndex: owner === partner ? 1 : 0, angle, duration, echoAt,
-        range: owner.range * KATANA_RANGE_UNIT, elapsed: 0, hitZombieIds: new Set()
+        range: owner.katanaReach, elapsed: 0, hitZombieIds: new Set()
       });
     }
 
@@ -6044,7 +6049,7 @@
       ctx.beginPath();
       if (owner.weapon === "katana") {
         ctx.moveTo(owner.x, owner.y);
-        ctx.arc(owner.x, owner.y, owner.range * KATANA_RANGE_UNIT, angle - KATANA_ARC / 2, angle + KATANA_ARC / 2);
+        ctx.arc(owner.x, owner.y, owner.katanaReach, angle - KATANA_ARC / 2, angle + KATANA_ARC / 2);
       } else {
         const target = directionalAttackTarget(aim, owner);
         const fadeX = owner.x + Math.cos(angle) * HEIGHT;
