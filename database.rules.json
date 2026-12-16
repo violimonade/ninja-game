@@ -6,7 +6,7 @@
       "$uid": {
         ".read": "auth != null && auth.uid === $uid",
         "$mode": {
-          ".write": "auth != null && auth.uid === $uid && ($mode === 'easy' || $mode === 'hard') && newData.exists()",
+          ".write": "auth != null && auth.uid === $uid && ($mode === 'easy' || $mode === 'hard' || $mode === 'katana-easy' || $mode === 'katana-normal' || $mode === 'katana-hard') && newData.exists()",
           ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 9007199254740991 && newData.val() % 1 === 0 && (!data.exists() || newData.val() >= data.val())"
         }
       }
