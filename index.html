@@ -522,7 +522,7 @@
     const DIFFICULTY_IDS = Object.keys(DIFFICULTIES);
     const WEAPONS = {
       shurican: { label: "Shurican", accent: "#df9c6a", description: "Throw sharp stars across the arena. Use upgrades to add projectiles, piercing, and ricochets." },
-      katana: { label: "Katana", accent: "#ef6f74", description: "Sweep a wide arc at close range. Each slash can hit every zombie inside it." }
+      katana: { label: "Katana", accent: "#ef6f74", description: "Sweep through nearby zombies. Slashes deal double damage to the Zombie Boss." }
     };
     const WEAPON_IDS = Object.keys(WEAPONS);
     const WEAPON_CAROUSEL_CARDS = [...WEAPON_IDS, "comingSoon"];
@@ -1109,7 +1109,7 @@
         this.x = WIDTH / 2;
         this.y = HEIGHT / 2;
         this.radius = 28;
-        this.speed = 162.5;
+        this.speed = 185;
         this.maxHealth = 10;
         this.health = this.maxHealth;
         this.reviveProtection = 0;
@@ -2413,7 +2413,7 @@
           this.vx = (Math.random() - 0.5) * 95;
           this.vy = -50 - Math.random() * 70;
           this.life += 0.45;
-        } else if (type === "critical" || type === "shield") {
+        } else if (type === "shield") {
           const angle = Math.random() * Math.PI * 2;
           const speed = 140 + Math.random() * 170;
           this.x = x;
@@ -2432,7 +2432,6 @@
         this.vx *= 0.97;
         if (this.type === "poison") this.vy += 70 * dt;
         if (this.type === "mud") this.vy += 430 * dt;
-        if (this.type === "critical") this.vy *= 0.97;
       }
 
       draw() {
@@ -2444,7 +2443,6 @@
           weakness: "#b46cdb",
           mud: "#926039",
           ash: "#96948b",
-          critical: "#ffad49",
           shield: "#64c8ff"
         };
         ctx.save();
@@ -2454,15 +2452,6 @@
         if (this.type === "ice" || this.type === "shield") {
           ctx.rotate(Math.PI / 4);
           ctx.fillRect(-this.radius, -this.radius, this.radius * 2, this.radius * 2);
-        } else if (this.type === "critical") {
-          ctx.rotate(Math.atan2(this.vy, this.vx));
-          ctx.beginPath();
-          ctx.moveTo(this.radius * 3, 0);
-          ctx.lineTo(0, -this.radius * 0.6);
-          ctx.lineTo(-this.radius * 2, 0);
-          ctx.lineTo(0, this.radius * 0.6);
-          ctx.closePath();
-          ctx.fill();
         } else if (this.type === "fire" || this.type === "copperFire") {
           ctx.beginPath();
           ctx.moveTo(0, -this.radius * 2.2);
@@ -2473,6 +2462,86 @@
         } else {
           ctx.beginPath();
           ctx.arc(0, 0, this.type === "weakness" ? this.radius * 1.5 : this.radius, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+    }
+
+    class ImpactSparks {
+      constructor(x, y, kind, direction) {
+        this.x = x;
+        this.y = y;
+        const critical = kind === "critical";
+        this.duration = critical ? 0.42 : 0.34;
+        this.life = this.duration;
+        this.flareSize = critical ? 24 : 18;
+        this.trailColor = critical ? "#ff7134" : "#ffbf68";
+        this.coreColor = critical ? "#fff3b0" : "#fff7dd";
+        const count = critical ? 16 : 12;
+        const radial = direction === null;
+        const spread = radial ? FULL_CIRCLE : Math.PI * 0.65;
+        const start = radial ? Math.random() * FULL_CIRCLE : direction - spread / 2;
+        this.sparks = Array.from({ length: count }, (_, index) => {
+          const angle = start + (index + Math.random()) / count * spread;
+          const speed = 115 + Math.random() * (critical ? 310 : 255);
+          return {
+            vx: Math.cos(angle) * speed,
+            vy: Math.sin(angle) * speed,
+            tail: 0.035 + Math.random() * 0.07,
+            duration: this.duration * (0.63 + Math.random() * 0.37)
+          };
+        });
+      }
+
+      update(dt) {
+        this.life -= dt;
+      }
+
+      draw() {
+        const age = this.duration - this.life;
+        const fade = this.life / this.duration;
+        const travel = age / (1 + age * 3);
+        const drop = age * age * 115;
+        ctx.save();
+        ctx.translate(this.x, this.y);
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        for (const spark of this.sparks) {
+          if (age >= spark.duration) continue;
+          const tailAge = Math.max(0, age - spark.tail * fade);
+          const tail = tailAge / (1 + tailAge * 3);
+          ctx.moveTo(spark.vx * tail, spark.vy * tail + tailAge * tailAge * 115);
+          ctx.lineTo(spark.vx * travel, spark.vy * travel + drop);
+        }
+        ctx.globalAlpha = fade * 0.82;
+        ctx.strokeStyle = this.trailColor;
+        ctx.lineWidth = 4;
+        ctx.stroke();
+        ctx.globalAlpha = fade;
+        ctx.strokeStyle = this.coreColor;
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+
+        const flash = Math.max(0, 1 - age / 0.11);
+        if (flash > 0) {
+          const size = this.flareSize * (1.18 - flash * 0.18);
+          const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, size);
+          glow.addColorStop(0, this.coreColor);
+          glow.addColorStop(0.35, this.trailColor);
+          glow.addColorStop(1, "transparent");
+          ctx.globalAlpha = flash * 0.78;
+          ctx.fillStyle = glow;
+          ctx.fillRect(-size, -size, size * 2, size * 2);
+
+          ctx.globalAlpha = flash;
+          ctx.fillStyle = "#fffbea";
+          ctx.beginPath();
+          ctx.moveTo(-size, 0);
+          ctx.quadraticCurveTo(-3, -3, 0, -size * 0.65);
+          ctx.quadraticCurveTo(3, -3, size, 0);
+          ctx.quadraticCurveTo(3, 3, 0, size * 0.65);
+          ctx.quadraticCurveTo(-3, 3, -size, 0);
           ctx.fill();
         }
         ctx.restore();
@@ -2511,14 +2580,18 @@
       }
     }
 
+    const COMBAT_TEXT_DURATION = 0.6;
+    const COMBAT_TEXT_STYLES = {
+      critical: { label: "CRIT!", size: 30, light: "#fff5b9", color: "#ff8b38", outline: "#421508" },
+      dodge: { label: "DODGED", size: 22, light: "#edffff", color: "#72cff7", outline: "#102637" }
+    };
+
     class CombatText {
-      constructor(x, y, label, color, size = 22) {
-        this.x = clamp(x, 24, WIDTH - 24);
-        this.y = clamp(y, 38, HEIGHT - 12);
-        this.life = 0.55;
-        this.label = label;
-        this.color = color;
-        this.size = size;
+      constructor(x, y, kind) {
+        this.x = x;
+        this.y = y;
+        this.life = COMBAT_TEXT_DURATION;
+        this.style = COMBAT_TEXT_STYLES[kind];
       }
 
       update(dt) {
@@ -2527,16 +2600,32 @@
       }
 
       draw() {
+        const { label, size, light, color, outline } = this.style;
+        const age = COMBAT_TEXT_DURATION - this.life;
+        const rise = clamp(age / 0.085, 0, 1);
+        const settle = clamp((age - 0.085) / 0.14, 0, 1);
+        const scale = 1.24 - 0.72 * (1 - rise) ** 2 - 0.24 * settle ** 2 * (3 - 2 * settle);
         ctx.save();
         ctx.globalAlpha = clamp(this.life / 0.24, 0, 1);
         ctx.textAlign = "center";
-        ctx.font = `bold ${this.size}px Arial`;
-        ctx.lineWidth = 3;
+        ctx.textBaseline = "alphabetic";
+        ctx.font = `italic 900 ${size}px Arial`;
+        const padding = ctx.measureText(label).width * scale / 2 + 8;
+        ctx.translate(clamp(this.x, padding, WIDTH - padding), clamp(this.y, size * scale + 10, HEIGHT - 14));
+        ctx.rotate(-0.09 * (1 - settle));
+        ctx.scale(scale, scale);
+
+        const ink = ctx.createLinearGradient(0, -size * 0.8, 0, 1);
+        ink.addColorStop(0, light);
+        ink.addColorStop(1, color);
+        ctx.lineWidth = 5;
         ctx.lineJoin = "round";
-        ctx.strokeStyle = "#301708";
-        ctx.fillStyle = this.color;
-        ctx.strokeText(this.label, this.x, this.y);
-        ctx.fillText(this.label, this.x, this.y);
+        ctx.strokeStyle = "#121011";
+        ctx.strokeText(label, 0, 3);
+        ctx.strokeStyle = outline;
+        ctx.strokeText(label, 0, 0);
+        ctx.fillStyle = ink;
+        ctx.fillText(label, 0, 0);
         ctx.restore();
       }
     }
@@ -2551,12 +2640,14 @@
       effectParticles.push(new EffectParticle(zombie.x, zombie.y, type));
     }
 
-    function showCriticalHit(x, y, zombie) {
-      combatTexts.push(new CombatText(x, zombie.y - zombie.radius - 19, "crit", "#ff9742"));
+    function spawnImpactSparks(x, y, kind, direction = null) {
       if (!settings.particles) return;
-      for (let i = 0; i < 10; i++) {
-        effectParticles.push(new EffectParticle(x, y, "critical"));
-      }
+      effectParticles.push(new ImpactSparks(x, y, kind, direction));
+    }
+
+    function showCriticalHit(x, y, zombie, direction = null) {
+      combatTexts.push(new CombatText(x, zombie.y - zombie.radius - 19, "critical"));
+      spawnImpactSparks(x, y, "critical", direction);
     }
 
     function clamp(value, min, max) {
@@ -3250,7 +3341,7 @@
       const damageTaken = damage * (1 - armorDamageReduction(target.armor));
       if (damageTaken === 0) return;
       if (target.dodge > 0 && Math.random() < target.dodge) {
-        combatTexts.push(new CombatText(target.x + 22, target.y - target.radius, "dodged", "#b0e8ff", 17));
+        combatTexts.push(new CombatText(target.x + 22, target.y - target.radius, "dodge"));
         return;
       }
       const previousHealth = target.health;
@@ -5097,12 +5188,11 @@
       }
       for (const boss of defeatedBosses) boss.draw();
 
+      drawRunFighters();
+      drawKatanaSwings();
       if (settings.particles) {
         for (const particle of effectParticles) particle.draw();
       }
-
-      drawRunFighters();
-      drawKatanaSwings();
       for (const fighter of partner ? [player, partner] : [player]) {
         if (partner && fighter.health <= 0) continue;
         for (const defender of fighter.defenders) {
@@ -5785,18 +5875,29 @@
             if (zombie.dead || swing.hitZombieIds.has(zombie.id)) continue;
             const dx = zombie.x - owner.x;
             const dy = zombie.y - owner.y;
-            if (Math.hypot(dx, dy) > swing.range + zombie.radius) continue;
-            const angle = (Math.atan2(dy, dx) - start + FULL_CIRCLE * 2) % FULL_CIRCLE;
+            const distance = Math.hypot(dx, dy);
+            if (distance > swing.range + zombie.radius) continue;
+            const hitAngle = Math.atan2(dy, dx);
+            const angle = (hitAngle - start + FULL_CIRCLE * 2) % FULL_CIRCLE;
             if (angle > sweep) continue;
             swing.hitZombieIds.add(zombie.id);
+            const isBoss = zombie.type === "boss";
             applyStatusEffects(zombie, owner);
-            if (owner.stunning > 0 && zombie.type !== "boss") {
+            if (owner.stunning > 0 && !isBoss) {
               zombie.stunTimer = Math.max(zombie.stunTimer || 0, owner.stunning);
             }
             const critical = owner.criticalHit > 0 && Math.random() < owner.criticalHit;
-            damageZombie(zombie, owner.damage * (critical ? CRITICAL_DAMAGE_MULTIPLIER : 1), owner);
+            const slashDamage = owner.damage * (isBoss ? 2 : 1);
+            damageZombie(zombie, slashDamage * (critical ? CRITICAL_DAMAGE_MULTIPLIER : 1), owner);
             if (!zombie.dead) knockBackZombie(zombie, owner.knockback, dx, dy);
-            if (critical) showCriticalHit(zombie.x, zombie.y, zombie);
+            if (isBoss) {
+              const contact = clamp(distance - zombie.radius * 0.72, owner.radius, swing.range);
+              const x = owner.x + Math.cos(hitAngle) * contact;
+              const y = owner.y + Math.sin(hitAngle) * contact;
+              const sparkDirection = hitAngle + Math.PI * 0.5;
+              if (critical) showCriticalHit(x, y, zombie, sparkDirection);
+              else spawnImpactSparks(x, y, "armor", sparkDirection);
+            } else if (critical) showCriticalHit(zombie.x, zombie.y, zombie);
             else spawnBlood(zombie.x, zombie.y, 6, "#8f1722");
             if (settings.screenShake) shakeTime = Math.max(shakeTime, 0.04);
           }
