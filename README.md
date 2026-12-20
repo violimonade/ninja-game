@@ -15,7 +15,7 @@ Open [the game on GitHub Pages](https://violimonade.github.io/ninja-game/) or op
 Shurican is available from the start. Score **150 on Normal** to unlock Katana and **1,000 on Normal** to unlock Saber. Both milestones count scores from any weapon, including local co-op team scores. Bow and Bomb come from gray weapon chests. Unlocks earned through play are saved for the active profile in the current browser. Existing Normal records also count toward the score unlocks.
 
 - **Easy** starts with four zombies, halves enemy scaling, and spawns fewer zombies.
-- **Normal** starts with eight zombies and uses the original scaling.
+- **Normal** starts with eight zombies and uses standard scaling.
 - **Hard** starts with eight zombies and doubles enemy scaling. Enemy strength and spawn rates ramp up faster after 1,000 kills.
 
 ### Controls
@@ -34,7 +34,7 @@ Co-op starts with the same number of zombies as solo and spawns zombies at 1.25Ã
 
 Avoid the zombies. They follow you, drain your health when they touch you, and arrive more frequently as you defeat more of them. Game Over shows what defeated you, your run and combat stats, and any new personal best. Choose **View Cards Picked** to review the upgrades you took during the run.
 
-After 1,000 kills, regular spawns ramp up to 32 spawn events per second on Easy, 64 on Normal, and 128 on Hard at 10,000 kills. Hordes double those rates, and critter packs can add several zombies per spawn.
+On Normal and Hard, enemy strength and spawn rates build more gradually through the first 1,000 kills. The early reduction fades out by 5,000 kills. After 1,000 kills, regular spawns ramp up to 32 spawn events per second on Easy, 64 on Normal, and 128 on Hard at 10,000 kills. Hordes double those rates, and critter packs can add several zombies per spawn.
 
 On Hard after 1,000 kills, each horde has a 25% chance to be a **Dasher Pincer**, with Dashers entering from opposite sides, and a 25% chance to be **Shielded Spitters**, with two Defenders leading each Spitter. The warning announces the horde type before it arrives.
 
@@ -44,7 +44,7 @@ Regular zombies start with up to a 1% chest drop chance and a 5% chance to drop 
 
 In co-op, both players get a score upgrade at 10 team kills. After that, score upgrades are spaced about 25% farther apart. Regular chest drops start at up to 0.35% per kill and become rarer as co-op spawns speed up.
 
-Each hostile kill has a **0.0001%** chance to drop a gray weapon chest on Easy or Normal and **0.001%** on Hard. Picking one up pauses the run and spins a carousel of the drop weapons you still have to unlock. The chosen weapon is available when you next select a loadout.
+Each hostile kill has a **0.0001%** chance to drop a gray weapon chest on Easy, **0.001%** on Normal, and **0.005%** on Hard. Picking one up pauses the run and spins a carousel of the drop weapons you still have to unlock. The chosen weapon is available when you next select a loadout.
 
 Upgrades have three rarities: **Common**, **Rare**, and red **Mythic** cards. Common upgrades appear most often, while Mythic upgrades are the least likely. More Projectiles and Ricochet are Mythic. Upgrades can improve damage, attack speed, projectile speed, movement speed, maximum health, health regeneration, life steal, pierce, stored burst charges, simultaneous projectiles, or ricochets. Ricochets are resolved before a projectile uses its remaining pierces.
 

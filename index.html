@@ -716,6 +716,15 @@
     </header>
     <div class="patch-releases">
       <section class="patch-release">
+        <h3><span>0.10.1</span> Boss and difficulty balance</h3>
+        <ul>
+          <li>Added 0.15 seconds to the Zombie Boss's melee slam and dash windups.</li>
+          <li>Removed the extra boss health bonus based on how many bosses have been defeated.</li>
+          <li>Enemy strength and spawns ramp up more gradually through 1,000 kills on Normal and Hard. The reduction fades out by 5,000 kills.</li>
+          <li>Raised weapon drop chances to 0.001% per kill on Normal and 0.005% on Hard.</li>
+        </ul>
+      </section>
+      <section class="patch-release">
         <h3><span>0.10.0</span> Bow, Saber, and Bomb</h3>
         <ul>
           <li>Added the chargeable Bow, the invincible Saber dash, and the Bomb's arcing throws. Each weapon has its own upgrade deck and difficulty records.</li>
@@ -802,7 +811,7 @@
   <script src="./weapons.js"></script>
   <script>
     // Update this single value for each release, following MAJOR.MINOR.PATCH.
-    const APP_VERSION = "0.10.0";
+    const APP_VERSION = "0.10.1";
     const HIGH_SCORE_KEY = "ninja-head-survival-high-score";
     const SAVED_RUN_KEY = "ninja-head-survival-run";
     const COOP_SAVED_RUN_KEY = "ninja-head-survival-coop-run";
@@ -811,8 +820,7 @@
     const RUN_SAVE_VERSION = 3;
     const SETTINGS_KEY = "ninja-head-survival-settings";
     const CHEST_DROP_CHANCE = 0.01;
-    const WEAPON_DROP_CHANCE = 0.000001;
-    const HARD_WEAPON_DROP_CHANCE = 0.00001;
+    const WEAPON_DROP_CHANCES = { easy: 0.000001, normal: 0.00001, hard: 0.00005 };
     const COOP_CHEST_DROP_SCALE = 0.35;
     const FLESH_DROP_CHANCE = 0.05;
     const SCORE_UPGRADE_MILESTONES = [
@@ -826,6 +834,9 @@
       FIRST_SCORE_UPGRADE + 5 * Math.round((score - FIRST_SCORE_UPGRADE) * COOP_SCORE_UPGRADE_SCALE / 5)
     );
     const HORDE_MILESTONES = [200, 400, 650, 850, 1250, 1500, 1750];
+    const EARLY_ENEMY_SCALING_SCORE = 1000;
+    const FULL_ENEMY_SCALING_SCORE = 5000;
+    const EARLY_ENEMY_SCALING_REDUCTION = 0.12;
     const LATE_GAME_SCORE = 10000;
     const HARD_LATE_SCALING_SCORE = 1000;
     const ZOMBIE_SPAWN_SURGE_SCORE = 1000;
@@ -938,11 +949,12 @@
       finalShout: { core: "#f2ffe0", edge: "#bdff8b", heat: "#56e879", glow: "30, 180, 90" }
     };
     const BOSS_SLAM_RADIUS = 175;
+    const BOSS_SLAM_WINDUP = 0.8;
     const BOSS_ARRIVAL_RADIUS = 190;
     const BOSS_JUMP_WINDUP = 0.72;
     const BOSS_JUMP_DURATION = 0.78;
     const BOSS_JUMP_RECOVERY = 0.48;
-    const BOSS_DASH_WINDUP = 0.6;
+    const BOSS_DASH_WINDUP = 0.75;
     const BOSS_DASH_SPEED = 780;
     const BOSS_DASH_DISTANCE = 688;
     const BOSS_DASH_DURATION = BOSS_DASH_DISTANCE / BOSS_DASH_SPEED;
@@ -1811,7 +1823,13 @@
 
     function enemyScalingScore() {
       const { enemyScale, lateScale } = DIFFICULTIES[difficulty];
-      return killCount * enemyScale + Math.max(0, killCount - HARD_LATE_SCALING_SCORE) * lateScale;
+      let scalingKills = killCount;
+      if (difficulty !== "easy" && killCount < FULL_ENEMY_SCALING_SCORE) {
+        const earlyKills = Math.min(killCount, EARLY_ENEMY_SCALING_SCORE);
+        const catchUp = Math.max(0, killCount - EARLY_ENEMY_SCALING_SCORE) / (FULL_ENEMY_SCALING_SCORE - EARLY_ENEMY_SCALING_SCORE);
+        scalingKills -= earlyKills * EARLY_ENEMY_SCALING_REDUCTION * (1 - catchUp);
+      }
+      return scalingKills * enemyScale + Math.max(0, killCount - HARD_LATE_SCALING_SCORE) * lateScale;
     }
 
     class Zombie {
@@ -2329,7 +2347,7 @@
         this.radius = 68;
         this.jumpRadius = 200;
         const encounterStrength = bossesDefeated * DIFFICULTIES[difficulty].enemyScale;
-        const encounterMultiplier = 20 + 5 * encounterStrength;
+        const encounterMultiplier = 20 + 0 * encounterStrength;
         this.maxHealth *= encounterMultiplier;
         this.health = this.maxHealth;
         this.attackDamage *= 5;
@@ -2368,7 +2386,7 @@
         let walkX = 0;
         let walkY = 0;
 
-        if (this.phase === "slamWindup" && this.phaseTime >= 0.65) {
+        if (this.phase === "slamWindup" && this.phaseTime >= BOSS_SLAM_WINDUP) {
           this.phase = "slam";
           this.phaseTime = 0;
           this.attackTimer = this.attackCooldown;
@@ -2599,7 +2617,7 @@
         const dash = this.phase === "dash" && !this.dead;
         const step = this.dead ? 0 : Math.sin(this.walkCycle) * 11;
         const raised = landing || this.phase === "jump" ? 1 : this.phase === "slamWindup"
-          ? clamp(this.phaseTime / 0.65, 0, 1) : 0;
+          ? clamp(this.phaseTime / BOSS_SLAM_WINDUP, 0, 1) : 0;
         const slammed = this.phase === "slam" ? Math.max(0, 1 - this.phaseTime / 0.42) : 0;
         const armorColor = "#59636a";
         const metalHighlight = "#a3afb0";
@@ -3971,8 +3989,7 @@
           consumables.push(new RottenFlesh(zombie.x, zombie.y));
         }
       }
-      const weaponDropChance = difficulty === "hard" ? HARD_WEAPON_DROP_CHANCE : WEAPON_DROP_CHANCE;
-      if (Math.random() < weaponDropChance && availableDropWeapons().length) {
+      if (Math.random() < WEAPON_DROP_CHANCES[difficulty] && availableDropWeapons().length) {
         chests.push(new Chest(zombie.x, zombie.y, "weaponDrop"));
       }
       if (owner.exploding > 0) {
