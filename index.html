@@ -716,6 +716,14 @@
     </header>
     <div class="patch-releases">
       <section class="patch-release">
+        <h3><span>0.10.2</span> Lightning and Radiance</h3>
+        <ul>
+          <li>Charming and the new Mythic Thundering upgrade are available to every weapon.</li>
+          <li>Katana's Swirling attack now deals 1.5× damage.</li>
+          <li>Katana and Saber can pick the Mythic Radiance upgrade to release a golden healing wave on hit.</li>
+        </ul>
+      </section>
+      <section class="patch-release">
         <h3><span>0.10.1</span> Boss and difficulty balance</h3>
         <ul>
           <li>Added 0.15 seconds to the Zombie Boss's melee slam and dash windups.</li>
@@ -811,7 +819,7 @@
   <script src="./weapons.js"></script>
   <script>
     // Update this single value for each release, following MAJOR.MINOR.PATCH.
-    const APP_VERSION = "0.10.1";
+    const APP_VERSION = "0.10.2";
     const HIGH_SCORE_KEY = "ninja-head-survival-high-score";
     const SAVED_RUN_KEY = "ninja-head-survival-run";
     const COOP_SAVED_RUN_KEY = "ninja-head-survival-coop-run";
@@ -1013,6 +1021,7 @@
       echo: 1,
       swirling: 1,
       charming: 1,
+      radiance: 1,
       clusters: 1,
       splitting: 1,
       slowness: MAX_ZOMBIE_SLOWNESS,
@@ -1251,6 +1260,8 @@
       { id: "burning", name: "Burning", icon: "FIRE", rarity: "Mythic", value: 0.15 },
       { id: "weakness", name: "Weakness", icon: "WEAK", rarity: "Mythic", value: 0.1 },
       { id: "exploding", name: "Exploding", icon: "BLAST", rarity: "Mythic", value: 0.2 },
+      { id: "charming", name: "Charming", icon: "CHARM", rarity: "Mythic", value: 0.03 },
+      { id: "thundering", name: "Thundering", icon: "BOLT", rarity: "Mythic", value: 1 },
       { id: "chainReaction", name: "Chain Reaction", icon: "CHAIN", rarity: "Exotic", value: 0.05 },
       { id: "bounce", name: "Bounce", icon: "WALL", rarity: "Exotic", value: 1 },
       { id: "defenders", name: "Defenders", icon: "ORBIT", rarity: "Exotic", value: 1 },
@@ -1265,6 +1276,7 @@
       { id: "echo", name: "Echo", icon: "ECHO", rarity: "Rare", value: 0.05 },
       { id: "stunning", name: "Stunning", icon: "STUN", rarity: "Mythic", value: 0.2 },
       { id: "swirling", name: "Swirling", icon: "SWIRL", rarity: "Mythic", value: 0.05 },
+      { id: "radiance", name: "Radiance", icon: "SUN", rarity: "Mythic", value: 0.03 },
       { id: "guardianStrike", name: "Guardian Strike", icon: "GUARD", rarity: "Rare", value: 0.05 },
       { id: "rampage", name: "Rampage", icon: "RAGE", rarity: "Rare", value: 1 }
     ];
@@ -1272,12 +1284,11 @@
       ...UPGRADE_POOL.filter(card => card.id !== "burst"),
       { id: "multishot", name: "Multishot", icon: "FAN", rarity: "Exotic", value: 1 },
       { id: "supercharge", name: "Supercharge", icon: "MAX", rarity: "Mythic", value: 0.2 },
-      { id: "split", name: "Split", icon: "SPLIT", rarity: "Mythic", value: 1 },
-      { id: "charming", name: "Charming", icon: "CHARM", rarity: "Mythic", value: 0.03 }
+      { id: "split", name: "Split", icon: "SPLIT", rarity: "Mythic", value: 1 }
     ];
     const SABER_UPGRADES = [
       ...UPGRADE_POOL.filter(card => !["projectileSpeed", "moreProjectiles", "ricochet", "slowness", "chainReaction", "bounce"].includes(card.id)),
-      ...KATANA_UPGRADES.filter(card => ["range", "stunning", "guardianStrike", "rampage"].includes(card.id)),
+      ...KATANA_UPGRADES.filter(card => ["range", "stunning", "guardianStrike", "rampage", "radiance"].includes(card.id)),
       { id: "marking", name: "Marking", icon: "MARK", rarity: "Mythic", value: 0.2 },
       { id: "xFactor", name: "X-factor", icon: "X", rarity: "Exotic", value: 1 }
     ];
@@ -1665,6 +1676,7 @@
         this.rechargeTimer = 0;
         this.swirling = this.rampage = this.rampageTimer = 0;
         this.multishot = this.supercharge = this.charming = 0;
+        this.thundering = this.radiance = 0;
         this.split = 0;
         this.marking = this.xFactor = 0;
         this.jump = this.explosionRange = this.fragments = this.clusters = this.splitting = 0;
@@ -3276,6 +3288,7 @@
       katanaSwings = [];
       bombs = [];
       saberEffects = [];
+      weaponHitEffects = [];
       energyBalls = [];
       pendingExplosions = [];
       explosionEffects = [];
@@ -4028,14 +4041,14 @@
         if (Math.hypot(dx, dy) >= radius + zombie.radius) continue;
         if (bomb) applyStatusEffects(zombie, owner);
         const critical = bomb && owner.criticalHit > 0 && Math.random() < owner.criticalHit;
-        damageZombie(zombie, damage * (critical ? CRITICAL_DAMAGE_MULTIPLIER : 1), owner, { source, critical });
+        damageZombie(zombie, damage * (critical ? CRITICAL_DAMAGE_MULTIPLIER : 1), owner, { source, critical, weaponHit: Boolean(bomb) });
         if (knockback > 0 && !zombie.dead) knockBackZombie(zombie, knockback, dx || (dy === 0 ? 1 : 0), dy);
         if (bomb === "main" && owner.chainReaction > 0 && Math.random() < owner.chainReaction) spawnChainBombs(zombie, owner);
       }
     }
 
     function damageZombie(zombie, damage, owner = player, {
-      source = owner, contact = null, direction = null, critical = false, impact = true
+      source = owner, contact = null, direction = null, critical = false, impact = true, weaponHit = false
     } = {}) {
       // Player-credited damage affects hostiles; hostile attacks have no player owner.
       if (zombie.dead || isHostileZombie(zombie) !== Boolean(owner)) return;
@@ -4052,6 +4065,7 @@
       } else if (critical) {
         showCriticalHit(contact?.x ?? zombie.x, contact?.y ?? zombie.y, zombie, direction);
       }
+      if (weaponHit) triggerWeaponHitUpgrades(zombie, owner);
     }
 
     function hitZombieOpponent(source, target, damage, attack) {
@@ -4289,12 +4303,12 @@
       if (zombie.weaknessTimer > 0 && Math.random() < dt * 6) spawnEffectParticle(zombie, "weakness");
     }
 
-    function findRicochetTarget(star, sourceZombie, contact) {
+    function findRicochetTarget(contact, hitZombieIds, range = 250) {
       let closest = null;
-      let closestDistance = 250;
+      let closestDistance = range ** 2;
       for (const zombie of zombies) {
-        if (!isHostileZombie(zombie) || zombie === sourceZombie || star.hitZombieIds.has(zombie.id)) continue;
-        const distance = Math.hypot(zombie.x - contact.x, zombie.y - contact.y);
+        if (!isHostileZombie(zombie) || hitZombieIds.has(zombie.id)) continue;
+        const distance = (zombie.x - contact.x) ** 2 + (zombie.y - contact.y) ** 2;
         if (distance < closestDistance) {
           closest = zombie;
           closestDistance = distance;
@@ -4310,12 +4324,8 @@
       applyStatusEffects(zombie, owner);
       const critical = star.criticalHit > 0 && Math.random() < star.criticalHit;
       const direction = zombie.type === "boss" ? Math.atan2(contact.vy, contact.vx) + Math.PI / 2 : null;
-      damageZombie(zombie, star.damage * (critical ? CRITICAL_DAMAGE_MULTIPLIER : 1), owner, { contact, critical, direction });
+      damageZombie(zombie, star.damage * (critical ? CRITICAL_DAMAGE_MULTIPLIER : 1), owner, { contact, critical, direction, weaponHit: true });
       if (!zombie.dead) knockBackZombie(zombie, star.knockback, contact.vx, contact.vy);
-      if (star.kind === "arrow" && !zombie.dead && zombie.type !== "boss" &&
-          owner.charming > 0 && Math.random() < owner.charming) {
-        charmZombie(zombie, star.ownerIndex);
-      }
       if (star.canTriggerChain) {
         if (star.kind === "arrow" && owner.split > 0) splitBowArrow(zombie, star, contact, owner);
         triggerChainReaction(zombie, owner);
@@ -4323,7 +4333,7 @@
       if (!critical && zombie.type !== "boss") spawnBlood(contact.x, contact.y, 6, "#8f1722");
       if (settings.screenShake) shakeTime = Math.max(shakeTime, 0.04);
 
-      const ricochetTarget = star.ricochetsLeft > 0 ? findRicochetTarget(star, zombie, contact) : null;
+      const ricochetTarget = star.ricochetsLeft > 0 ? findRicochetTarget(contact, star.hitZombieIds) : null;
       if (ricochetTarget) {
         star.x = contact.x;
         star.y = contact.y;
@@ -4453,6 +4463,7 @@
       if (state === "playing" || state === "gameover" || state === "runCards") {
         for (const effect of explosionEffects) effect.life -= dt;
         explosionEffects = explosionEffects.filter(effect => effect.life > 0);
+        updateWeaponHitEffects(dt);
       }
       if (state !== "playing") return;
 
@@ -5678,6 +5689,11 @@
         ["Dodge", `${formatNumber(fighter.dodge * 100)}%`, "dodge"],
         ["Finalshout", fighter.finalShout > 0 ? "Unlocked" : "—", "finalShout"]
       ];
+      if (fighter.charming > 0) stats.push(["Charming chance", `${formatNumber(fighter.charming * 100)}%`, "charming"]);
+      if (fighter.thundering > 0) {
+        stats.push(["Thundering", `${formatNumber(thunderingChance(fighter.thundering) * 100)}% · ${thunderingRicochets(fighter.thundering)} jumps`, "thundering"]);
+      }
+      if (fighter.radiance > 0) stats.push(["Radiance chance", `${formatNumber(fighter.radiance * 100)}%`, "radiance"]);
       if (fighter.barrier > 0) {
         const tick = formatNumber(fighter.damage * BARRIER_TICK_DAMAGE_SCALE);
         stats.push(["Barrier", `${barrierRadius(fighter.barrier)} px · ${formatNumber(fighter.damage)} entry · ${tick}/${BARRIER_TICK_INTERVAL}s`, "barrier"]);
@@ -6019,6 +6035,7 @@
         if (effect.finalShout) drawExplosion(effect);
       }
       if (player) drawRunFighters();
+      drawWeaponHitEffects();
     }
 
     function drawDefeatPortrait() {
@@ -6416,6 +6433,7 @@
       drawBarriers();
       drawKatanaSwings();
       drawSaberEffects();
+      drawWeaponHitEffects();
       if (settings.particles) {
         for (const particle of effectParticles) particle.draw();
       }
@@ -7253,7 +7271,7 @@
             const angle = (hitAngle - start + FULL_CIRCLE * 2) % FULL_CIRCLE;
             if (angle > sweep) continue;
             swing.hitZombieIds.add(zombie.id);
-            hitWithBlade(zombie, owner, 2, dx, dy, hitAngle);
+            hitWithBlade(zombie, owner, 2, dx, dy, hitAngle, swing.swirl ? KATANA_SWIRL_DAMAGE_SCALE : 1);
           }
         }
         if (swing.echoAt !== null && swing.elapsed >= swing.echoAt) {

@@ -48,6 +48,8 @@ Each hostile kill has a **0.0001%** chance to drop a gray weapon chest on Easy, 
 
 Upgrades have three rarities: **Common**, **Rare**, and red **Mythic** cards. Common upgrades appear most often, while Mythic upgrades are the least likely. More Projectiles and Ricochet are Mythic. Upgrades can improve damage, attack speed, projectile speed, movement speed, maximum health, health regeneration, life steal, pierce, stored burst charges, simultaneous projectiles, or ricochets. Ricochets are resolved before a projectile uses its remaining pierces.
 
+Every weapon can pick **Charming** to turn enemies it hits into allies or **Thundering** to call down lightning for 1× damage per target. Thundering starts at a 5% chance on hit and jumps to three more enemies. Each additional pick adds 5 percentage points and one jump. **Radiance** gives Katana and Saber a 3% chance per pick to release a golden wave and heal the attacker for 10% of their max health. Katana's **Swirling** strike deals 1.5× damage.
+
 Stars recharge over time. **Attack Speed** reduces recharge time to a minimum of 0.001 seconds, while **Burst** increases how many charged attacks you can save for later.
 
 ## Accounts and saved runs

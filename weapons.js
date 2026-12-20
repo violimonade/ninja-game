@@ -24,21 +24,29 @@ const RAMPAGE_KILL_CHANCE = 0.02;
 const GUARDIAN_STRIKE_KILL_CHANCE = 0.03;
 const GUARDIAN_SHIELD_FRACTION = 0.15;
 const GUARDIAN_SHIELD_DURATION = 4;
+const KATANA_SWIRL_DAMAGE_SCALE = 1.5;
+const THUNDERING_CHANCE_PER_PICK = 0.05;
+const THUNDERING_BASE_RICOCHETS = 3;
+const RADIANCE_HEAL_FRACTION = 0.1;
+const MAX_WEAPON_HIT_EFFECTS = 42;
 const WEAPON_UPGRADE_STATS = new Set(["rampage", "multishot", "supercharge", "split", "marking", "xFactor",
-  "jump", "explosionRange", "biggerBombs", "fragments", "barrier"]);
+  "jump", "explosionRange", "biggerBombs", "fragments", "barrier", "thundering"]);
 let bombs = [];
 let saberEffects = [];
+let weaponHitEffects = [];
 
 function weaponUpgradeDescription(id, amount, owner) {
   const total = owner[id] + amount;
   switch (id) {
-    case "swirling": return `${formatNumber(total * 100)}% chance to attack in a full circle.`;
+    case "swirling": return `${formatNumber(total * 100)}% chance to attack in a full circle for ${KATANA_SWIRL_DAMAGE_SCALE}× damage.`;
     case "rampage": return `${RAMPAGE_KILL_CHANCE * 100}% on kill to attack 30% faster for ${total}s.`;
     case "guardianStrike": return `+${formatNumber(amount * 100)}% damage reduction. On kill, ${GUARDIAN_STRIKE_KILL_CHANCE * 100}% chance for a ${GUARDIAN_SHIELD_FRACTION * 100}% max-health shield for ${GUARDIAN_SHIELD_DURATION}s.`;
     case "multishot": return `+${amount * 2} arrows per side at mid charge, +${amount * 4} at full charge.`;
     case "supercharge": return `Hold for ${BOW_SUPERCHARGE_TIME}s for ${formatNumber(total)}× damage and double full-draw pierce.`;
     case "split": return `Hit an enemy to launch ${total} arrows in a cone at half the shot's damage.`;
-    case "charming": return `${formatNumber(total * 100)}% on arrow hit to charm a zombie into an ally until defeated. Bosses are immune.`;
+    case "charming": return `${formatNumber(total * 100)}% on hit to charm a zombie into an ally until defeated. Bosses are immune.`;
+    case "thundering": return `${formatNumber(thunderingChance(total) * 100)}% on hit. Lightning deals 1× damage and jumps to ${thunderingRicochets(total)} more enemies.`;
+    case "radiance": return `${formatNumber(total * 100)}% on hit to release a golden wave and heal yourself for ${RADIANCE_HEAL_FRACTION * 100}% max HP.`;
     case "marking": return `Dash through foes to make them take ${formatNumber(total)}× damage from all sources for 4s.`;
     case "xFactor": return total === amount ? "Dash hits create an X slash that deals your damage." : `+${amount * 16} px to each X slash.`;
     case "jump": return `+${amount} ground ${amount === 1 ? "bounce" : "bounces"} before detonation. Each bounce is lower.`;
@@ -174,25 +182,74 @@ function projectileTargets(projectile) {
   return crossed;
 }
 
-function hitWithBlade(zombie, owner, multiplier, dx, dy, angle) {
+function hitWithBlade(zombie, owner, bossMultiplier, dx, dy, angle, damageScale = 1) {
   if (!isHostileZombie(zombie)) return;
   const isBoss = zombie.type === "boss";
   applyStatusEffects(zombie, owner);
   const critical = owner.criticalHit > 0 && Math.random() < owner.criticalHit;
-  const damage = owner.damage * (isBoss ? multiplier : 1);
+  const damage = owner.damage * damageScale * (isBoss ? bossMultiplier : 1);
   const reach = isBoss ? clamp(Math.hypot(dx, dy) - zombie.radius * 0.72, owner.radius,
-    multiplier === 3 ? saberReach(owner) : owner.katanaReach) : 0;
+    bossMultiplier === 3 ? saberReach(owner) : owner.katanaReach) : 0;
   const contact = isBoss ? offsetTarget(owner, angle, reach) : null;
   damageZombie(zombie, damage * (critical ? CRITICAL_DAMAGE_MULTIPLIER : 1), owner, {
-    critical, contact, direction: isBoss ? angle + Math.PI / 2 : null
+    critical, contact, direction: isBoss ? angle + Math.PI / 2 : null, weaponHit: true
   });
-  if (!zombie.dead && !isBoss) {
+  if (!isBoss && isHostileZombie(zombie)) {
     const overlap = dx === 0 && dy === 0;
     knockBackZombie(zombie, owner.knockback, overlap ? Math.cos(angle) : dx, overlap ? Math.sin(angle) : dy);
     if (owner.stunning > 0) zombie.stunTimer = Math.max(zombie.stunTimer || 0, owner.stunning);
   }
   if (!critical && !isBoss) spawnBlood(zombie.x, zombie.y, 6, "#8f1722");
   if (settings.screenShake) shakeTime = Math.max(shakeTime, 0.04);
+}
+
+function thunderingChance(rank) {
+  return Math.min(1, rank * THUNDERING_CHANCE_PER_PICK);
+}
+
+function thunderingRicochets(rank) {
+  return THUNDERING_BASE_RICOCHETS + rank - 1;
+}
+
+function triggerWeaponHitUpgrades(zombie, owner) {
+  if (owner.charming > 0 && zombie.type !== "boss" && isHostileZombie(zombie) && Math.random() < owner.charming) {
+    charmZombie(zombie, owner === partner ? 1 : 0);
+  }
+  if (owner.thundering > 0 && Math.random() < thunderingChance(owner.thundering)) {
+    strikeWithLightning(zombie, owner);
+  }
+  if (owner.radiance > 0 && owner.health > 0 && Math.random() < owner.radiance) {
+    owner.health = Math.min(owner.maxHealth, owner.health + owner.maxHealth * RADIANCE_HEAL_FRACTION);
+    addWeaponHitEffect({ kind: "radiance", x: zombie.x, y: zombie.y }, 0.7);
+  }
+}
+
+function strikeWithLightning(zombie, owner) {
+  const points = [{ x: zombie.x - 42, y: Math.min(-28, zombie.y - 120) }, { x: zombie.x, y: zombie.y }];
+  const struck = new Set([zombie.id]);
+  const damage = owner.damage;
+  damageZombie(zombie, damage, owner, { impact: false });
+  let from = zombie;
+  for (let jumps = thunderingRicochets(owner.thundering); jumps > 0; jumps--) {
+    const target = findRicochetTarget(from, struck, Infinity);
+    if (!target) break;
+    struck.add(target.id);
+    points.push({ x: target.x, y: target.y });
+    damageZombie(target, damage, owner, { impact: false });
+    from = target;
+  }
+  addWeaponHitEffect({ kind: "lightning", points }, 0.36);
+}
+
+function addWeaponHitEffect(effect, duration) {
+  if (weaponHitEffects.length >= MAX_WEAPON_HIT_EFFECTS) weaponHitEffects.shift();
+  weaponHitEffects.push({ ...effect, life: duration, duration });
+}
+
+function updateWeaponHitEffects(dt) {
+  if (!weaponHitEffects.length) return;
+  for (const effect of weaponHitEffects) effect.life -= dt;
+  weaponHitEffects = weaponHitEffects.filter(effect => effect.life > 0);
 }
 
 function saberReach(owner) {
@@ -256,7 +313,7 @@ function updateSaberDash(owner, dt) {
     const zombie = zombies.find(other => other.id === hit.id);
     if (!zombie || !isHostileZombie(zombie)) continue;
     hitWithBlade(zombie, owner, 3, dash.dx, dash.dy, dash.angle);
-    if (owner.marking > 0 && !zombie.dead) {
+    if (owner.marking > 0 && isHostileZombie(zombie)) {
       const currentMultiplier = zombie.markTimer > 0 ? zombie.markMultiplier : 1;
       zombie.markTimer = 4;
       zombie.markMultiplier = Math.max(currentMultiplier, owner.marking);
@@ -288,7 +345,7 @@ function saberCrossSlash(dash, owner) {
     const radius = zombie.radius;
     if ((Math.abs(first) <= length / 2 + radius && Math.abs(second) <= 7 + radius) ||
         (Math.abs(second) <= length / 2 + radius && Math.abs(first) <= 7 + radius)) {
-      damageZombie(zombie, owner.damage, owner, { source: { x, y } });
+      damageZombie(zombie, owner.damage, owner, { source: { x, y }, weaponHit: true });
     }
   }
 }
@@ -473,8 +530,7 @@ function weaponPauseStats(fighter) {
     case "bow": return [
       ["Multishot per side", fighter.multishot * 4, "multishot"],
       ["Supercharge damage", fighter.supercharge ? `${formatNumber(fighter.supercharge)}×` : "Locked", "supercharge"],
-      ["Split arrows", fighter.split, "split"],
-      ["Charming chance", percent(fighter.charming), "charming"]
+      ["Split arrows", fighter.split, "split"]
     ];
     case "saber": return [
       ["Range", formatNumber(fighter.range), "range"],
@@ -768,6 +824,131 @@ function drawSaberEffects() {
       const start = offsetTarget(effect, angle + Math.PI, effect.length / 2);
       drawBladeStreak(start.x, start.y, angle, effect.length, 22 * fade, fade);
     }
+  }
+}
+
+function traceLightningBolt(from, to, fork) {
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const distance = Math.hypot(dx, dy);
+  if (!distance) return;
+  const acrossX = -dy / distance;
+  const acrossY = dx / distance;
+  const steps = clamp(Math.ceil(distance / 28), 2, 14);
+  const jaggedness = Math.min(24, distance * 0.19);
+  let branch = null;
+  ctx.moveTo(from.x, from.y);
+  for (let step = 1; step < steps; step++) {
+    const progress = step / steps;
+    const offset = Math.sin(step * 12.97 + to.x * 0.053) * jaggedness * Math.sin(Math.PI * progress);
+    const x = from.x + dx * progress + acrossX * offset;
+    const y = from.y + dy * progress + acrossY * offset;
+    ctx.lineTo(x, y);
+    if (fork && step === Math.floor(steps / 2)) branch = { x, y };
+  }
+  ctx.lineTo(to.x, to.y);
+  if (branch) {
+    ctx.moveTo(branch.x, branch.y);
+    ctx.lineTo(branch.x + acrossX * 28 + dx * 0.09, branch.y + acrossY * 28 + dy * 0.09);
+    ctx.lineTo(branch.x + acrossX * 47 + dx * 0.24, branch.y + acrossY * 47 + dy * 0.24);
+  }
+}
+
+function drawThundering(points, progress) {
+  const segments = points.length - 1;
+  const visible = Math.min(segments, 1 + Math.floor(segments * progress * 4));
+  const fade = (1 - progress) ** 1.5;
+  ctx.save();
+  ctx.globalAlpha *= fade;
+  ctx.globalCompositeOperation = "lighter";
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  for (let index = 1; index <= visible; index++) traceLightningBolt(points[index - 1], points[index], index === 1);
+  ctx.shadowColor = "#659bff";
+  ctx.shadowBlur = 20;
+  ctx.strokeStyle = "#6e9cffc0";
+  ctx.lineWidth = 6;
+  ctx.stroke();
+  ctx.strokeStyle = "#e9f8ff";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  ctx.fillStyle = "#d6ecff";
+  for (let index = 1; index <= visible; index++) {
+    ctx.beginPath();
+    ctx.arc(points[index].x, points[index].y, index === 1 ? 5 : 3.2, 0, FULL_CIRCLE);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawRadiance(effect, progress) {
+  const fade = (1 - progress) ** 1.35;
+  const radius = 19 + 155 * (1 - (1 - progress) ** 2.8);
+  ctx.save();
+  ctx.translate(effect.x, effect.y);
+  ctx.globalAlpha *= fade;
+  ctx.globalCompositeOperation = "lighter";
+
+  const bloomRadius = radius + 24;
+  const bloom = ctx.createRadialGradient(0, 0, 0, 0, 0, bloomRadius);
+  bloom.addColorStop(0, "#fff3adad");
+  bloom.addColorStop(0.38, "#ffd34b38");
+  bloom.addColorStop(0.67, "#ffbd241f");
+  bloom.addColorStop(0.86, "#ffc73572");
+  bloom.addColorStop(1, "#ffaf1a00");
+  ctx.fillStyle = bloom;
+  ctx.fillRect(-bloomRadius, -bloomRadius, bloomRadius * 2, bloomRadius * 2);
+
+  ctx.beginPath();
+  ctx.arc(0, 0, radius, 0, FULL_CIRCLE);
+  ctx.shadowColor = "#ffc33d";
+  ctx.shadowBlur = 19;
+  ctx.lineWidth = 5 + 6 * fade;
+  ctx.strokeStyle = "#ffc9439c";
+  ctx.stroke();
+  ctx.lineWidth = 1.8;
+  ctx.strokeStyle = "#fff6c1";
+  ctx.stroke();
+
+  ctx.rotate(progress * 0.48);
+  ctx.setLineDash([12, 9, 3, 10]);
+  ctx.beginPath();
+  ctx.arc(0, 0, radius * 0.76, 0, FULL_CIRCLE);
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = "#ffdb68b8";
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  if (settings.particles) {
+    ctx.beginPath();
+    for (let index = 0; index < 16; index++) {
+      const angle = FULL_CIRCLE * index / 16;
+      const dx = Math.cos(angle);
+      const dy = Math.sin(angle);
+      const reach = radius * (0.72 + (index % 4) * 0.11);
+      const x = dx * reach;
+      const y = dy * reach;
+      const length = (5 + (index % 3) * 3) * (0.4 + fade);
+      const width = 1 + 1.8 * fade;
+      ctx.moveTo(x + dx * length, y + dy * length);
+      ctx.lineTo(x - dy * width, y + dx * width);
+      ctx.lineTo(x - dx * length * 0.65, y - dy * length * 0.65);
+      ctx.lineTo(x + dy * width, y - dx * width);
+      ctx.closePath();
+    }
+    ctx.fillStyle = "#fff1a7";
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawWeaponHitEffects() {
+  for (const effect of weaponHitEffects) {
+    const progress = 1 - effect.life / effect.duration;
+    if (effect.kind === "lightning") drawThundering(effect.points, progress);
+    else drawRadiance(effect, progress);
   }
 }
 
