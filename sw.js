@@ -1,8 +1,8 @@
 const APP_SHELL = [
-  "./", "./index.html", "./accounts.js", "./manifest.webmanifest", "./icon.svg", "./icon-192.png", "./icon-512.png",
-  "./zombie.png", "./Defender_zombie.png", "./shield.png", "./baton.png"
+  "./", "./index.html", "./accounts.js", "./weapons.js", "./manifest.webmanifest", "./icon.svg", "./icon-192.png", "./icon-512.png",
+  "./zombie.png", "./Defender_zombie.png", "./shield.png", "./baton.png", "./Shurican.svg"
 ];
-const CACHE_NAME = "ninja-head-survival-shell-v9";
+const CACHE_NAME = "ninja-head-survival-shell-v15";
 const INDEX_URL = new URL("./index.html", self.location.href).href;
 
 self.addEventListener("install", event => {
