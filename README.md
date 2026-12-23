@@ -10,19 +10,22 @@ Open [the game on GitHub Pages](https://violimonade.github.io/ninja-game/) or op
 - **Katana** swings in a wide, short arc and can hit every zombie inside it. Katana cards include Swing Speed, Range, Echo for a second slash, and Stunning to immobilize enemies and stop their attacks.
 - **Bow** charges while you hold the mouse button, **RT / R2**, or the touch **FIRE** button. Release to shoot. Holds of up to 0.75 seconds fire a quick shot, longer holds add damage and pierce, and a 2.25-second draw fires at full strength. Supercharge extends the draw to 3 seconds and doubles full-draw Pierce. Split sends half-damage arrows forward in a cone when an arrow hits.
 - **Saber** dashes through enemies, using Pierce to limit how many it hits. The ninja is invincible during the dash. Marking increases damage from all sources to marked enemies, and X-factor adds a cross-shaped slash. Barrier deals your full damage on entry and half your damage every half-second an enemy stays in range.
-- **Bomb** throws a projectile that detonates on landing. Aim at the floor with the pointer or vary stick deflection to set the distance. Bigger Bombs trades some throw speed for larger shells and 5% more bomb damage per pick. Jump adds progressively lower bounces before detonation. Fragments adds shrapnel, and Clusters replaces it with small bombs that land close to the main blast.
+- **Bomb** throws a projectile that detonates on landing and knocks enemies away from the player who threw it. Aim at the floor with the pointer or vary stick deflection to set the distance. Bigger Bombs trades some throw speed for larger shells and 5% more bomb damage per pick. Jump adds progressively lower bounces before detonation. Fragments adds shrapnel, and Clusters replaces it with small bombs that land close to the main blast.
+- **Shield** thrusts forward in a short, rectangular bash while you move. The bash hits every enemy in its path, and Shield attacks deal 4× damage to the Zombie Boss. Bursting fans extra bashes to either side. Bigger Shield adds 5% bash damage and 12 px of width per pick while reducing bash speed. Mythic Shockwave adds a 5% chance per pick to launch a wave from the bash tip that deals 1.5× base damage and knocks enemies back.
 
-Shurican is available from the start. Score **150 on Normal** to unlock Katana and **1,000 on Normal** to unlock Saber. Both milestones count scores from any weapon, including local co-op team scores. Bow and Bomb come from gray weapon chests. Unlocks earned through play are saved for the active profile in the current browser. Existing Normal records also count toward the score unlocks.
+Shurican is available from the start. Score **150 on Normal** to unlock Katana, **1,000** to unlock Saber, and **3,000** to unlock Shield. These milestones count scores from any weapon, including local co-op team scores. Bow and Bomb are unlocked from battles by picking up gray weapon chests. Unlocks earned through play are saved for the active profile in the current browser. Existing Normal records also count toward the score unlocks.
 
-- **Easy** starts with four zombies, halves enemy scaling, and spawns fewer zombies.
+- **Easy** starts with six zombies and half enemy strength scaling. Regular spawns start at 0.75 per second.
 - **Normal** starts with eight zombies and uses standard scaling.
 - **Hard** starts with eight zombies and doubles enemy scaling. Enemy strength and spawn rates ramp up faster after 1,000 kills.
 
 ### Controls
 
-- **Computer:** Move with **W A S D** or the **arrow keys**. Click or hold in the arena to throw shuriken toward that point.
+- **Computer:** Move with **W A S D** or the **arrow keys**. Click or hold in the arena to aim and attack with your equipped weapon.
 - **Touchscreen:** Drag **MOVE** farther from its center to move faster. Tap **FIRE** to auto-aim, or drag and hold it to aim and shoot automatically. The Bow fires at full charge while you aim with **FIRE**. You can also hold in the arena to fire toward that point.
 - **Controller** — Move with the **left stick** or **D-pad**. Aim with the **right stick** and hold **RT / R2** to shoot. A centered aim stick targets the nearest zombie when you fire. Use **Start / Options** to pause or resume. Navigate menus with the **D-pad** or **left stick**, confirm with **A / Cross**, go back with **B / Circle**, and reroll upgrades with **X / Square**. Press a button after connecting so your browser detects the controller.
+
+The aim indicator follows your mouse, arena touch, or aim stick. It shows a landing circle for Bomb, a directional guide for Bow, and the forward bash area for Shield. While you hold auto-aim, it follows the nearest zombie.
 
 In **Settings → Controller Layout**, select an action and press the button you want to use. If the button already has an action, the two bindings swap. Choose **Save** to apply the layout or **Reset** then **Save** to restore the defaults.
 
@@ -34,7 +37,7 @@ Co-op starts with the same number of zombies as solo and spawns zombies at 1.25�
 
 Avoid the zombies. They follow you, drain your health when they touch you, and arrive more frequently as you defeat more of them. Game Over shows what defeated you, your run and combat stats, and any new personal best. Choose **View Cards Picked** to review the upgrades you took during the run.
 
-On Normal and Hard, enemy strength and spawn rates build more gradually through the first 1,000 kills. The early reduction fades out by 5,000 kills. After 1,000 kills, regular spawns ramp up to 32 spawn events per second on Easy, 64 on Normal, and 128 on Hard at 10,000 kills. Hordes double those rates, and critter packs can add several zombies per spawn.
+On Normal and Hard, enemy strength and spawn rates build more gradually through the first 1,000 kills. The early reduction fades out by 5,000 kills. On every difficulty, base zombie damage increases by 0.25 for every 55 points of scaled score. Enemy movement and attack speeds scale using 40% of that score, and boss attacks speed up more gradually across encounters. After 1,000 kills, regular spawns ramp up to 40 spawn events per second on Easy, 64 on Normal, and 128 on Hard at 10,000 kills. Hordes double those rates, and critter packs can add several zombies per spawn.
 
 On Hard after 1,000 kills, each horde has a 25% chance to be a **Dasher Pincer**, with Dashers entering from opposite sides, and a 25% chance to be **Shielded Spitters**, with two Defenders leading each Spitter. The warning announces the horde type before it arrives.
 
@@ -44,13 +47,15 @@ Regular zombies start with up to a 1% chest drop chance and a 5% chance to drop 
 
 In co-op, both players get a score upgrade at 10 team kills. After that, score upgrades are spaced about 25% farther apart. Regular chest drops start at up to 0.35% per kill and become rarer as co-op spawns speed up.
 
-Each hostile kill has a **0.001%** chance to drop a gray weapon chest on Easy, **0.01%** on Normal, and **0.05%** on Hard. Picking one up pauses the run and spins a carousel of the drop weapons you still have to unlock. The chosen weapon is available when you next select a loadout.
+Each hostile kill has a **0.01%** chance to drop a gray weapon chest on Easy, **0.02%** on Normal, and **0.05%** on Hard. Picking one up pauses the run and spins a carousel of the drop weapons you still have to unlock. The chosen weapon is available when you next select a loadout.
 
 Upgrades have three rarities: **Common**, **Rare**, and red **Mythic** cards. Common upgrades appear most often, while Mythic upgrades are the least likely. More Projectiles and Ricochet are Mythic. Upgrades can improve damage, attack speed, projectile speed, movement speed, maximum health, health regeneration, life steal, pierce, stored burst charges, simultaneous projectiles, or ricochets. Ricochets are resolved before a projectile uses its remaining pierces.
 
-Every weapon can pick **Charming** to turn enemies it hits into allies or **Thundering** to call down lightning for 1× damage per target. Thundering starts at a 5% chance on hit and jumps to three more enemies. Each additional pick adds 5 percentage points and one jump. **Radiance** gives Katana and Saber a 3% chance per pick to release a golden wave and heal the attacker for 10% of their max health. Katana's **Swirling** strike deals 1.5× damage.
+Every weapon can pick **Charming** for a chance on kill to revive a zombie as a full-health ally. Bosses are immune. **Thundering** calls down lightning for 1× damage per target. Thundering starts at a 5% chance on hit and jumps to three more enemies. Each additional pick adds 5 percentage points and one jump. **Radiance** gives Katana, Saber, and Shield a 3% chance per pick to release a golden wave and heal the attacker for 10% of their max health. The **Swirling** strike for Katana and Shield deals 1.5× damage and knocks enemies back. Shield gains half Damage per card and double Max Health, Health Regeneration, Dodge, Knockback, Armor, Consumable Healing, Guardian Strike, and Defenders. Shield's Dodge caps at 70%.
 
 Stars recharge over time. **Attack Speed** reduces recharge time to a minimum of 0.001 seconds, while **Burst** increases how many charged attacks you can save for later.
+
+**Defenders** orbit the player who summoned them. Each hit deals double that player's damage and applies double their knockback, pushing enemies away from the player. Each Defender waits at least 1.25 seconds between hits.
 
 ## Accounts and saved runs
 

@@ -3,6 +3,18 @@ const SABER_BASE_REACH = 112;
 const SABER_RANGE_UNIT = 12;
 const SABER_HALF_WIDTH = 19;
 const SABER_EXTENSION = 105;
+const SHIELD_BASE_REACH = 100;
+const SHIELD_RANGE_UNIT = 12;
+const SHIELD_BASE_HALF_WIDTH = 31;
+const SHIELD_WIDTH_PER_PICK = 12;
+const SHIELD_DAMAGE_PER_PICK = 0.05;
+const SHIELD_BOSS_DAMAGE_MULTIPLIER = 4;
+const SHIELD_BURST_SPREAD = 0.28;
+const SHIELD_RETRACT_TIME = 0.08;
+const SHIELD_SHOCKWAVE_RANGE = 205;
+const SHIELD_SHOCKWAVE_SPEED = 650;
+const SHIELD_SHOCKWAVE_ANGLE = Math.PI / 6;
+const SHIELD_SHOCKWAVE_DAMAGE = 1.5;
 const BOMB_BASE_RADIUS = 82;
 const BOMB_RANGE_UNIT = 12;
 const BOMB_BURST_LAUNCH_DELAY = 0.06;
@@ -30,21 +42,22 @@ const THUNDERING_BASE_RICOCHETS = 3;
 const RADIANCE_HEAL_FRACTION = 0.1;
 const MAX_WEAPON_HIT_EFFECTS = 42;
 const WEAPON_UPGRADE_STATS = new Set(["rampage", "multishot", "supercharge", "split", "marking", "xFactor",
-  "jump", "explosionRange", "biggerBombs", "fragments", "barrier", "thundering"]);
+  "jump", "explosionRange", "biggerBombs", "fragments", "barrier", "thundering", "biggerShield"]);
 let bombs = [];
 let saberEffects = [];
 let weaponHitEffects = [];
+let shieldAttacks = [];
 
 function weaponUpgradeDescription(id, amount, owner) {
   const total = owner[id] + amount;
   switch (id) {
-    case "swirling": return `${formatNumber(total * 100)}% chance to attack in a full circle for ${KATANA_SWIRL_DAMAGE_SCALE}× damage.`;
+    case "swirling": return `${formatNumber(total * 100)}% chance to strike in a full circle for ${KATANA_SWIRL_DAMAGE_SCALE}× damage and knock enemies back.`;
     case "rampage": return `${RAMPAGE_KILL_CHANCE * 100}% on kill to attack 30% faster for ${total}s.`;
     case "guardianStrike": return `+${formatNumber(amount * 100)}% damage reduction. On kill, ${GUARDIAN_STRIKE_KILL_CHANCE * 100}% chance for a ${GUARDIAN_SHIELD_FRACTION * 100}% max-health shield for ${GUARDIAN_SHIELD_DURATION}s.`;
     case "multishot": return `+${amount * 2} arrows per side at mid charge, +${amount * 4} at full charge.`;
     case "supercharge": return `Hold for ${BOW_SUPERCHARGE_TIME}s for ${formatNumber(total)}× damage and double full-draw pierce.`;
     case "split": return `Hit an enemy to launch ${total} arrows in a cone at half the shot's damage.`;
-    case "charming": return `${formatNumber(total * 100)}% on hit to charm a zombie into an ally until defeated. Bosses are immune.`;
+    case "charming": return `${formatNumber(total * 100)}% on kill to revive a zombie as an ally at full health. Bosses are immune.`;
     case "thundering": return `${formatNumber(thunderingChance(total) * 100)}% on hit. Lightning deals 1× damage and jumps to ${thunderingRicochets(total)} more enemies.`;
     case "radiance": return `${formatNumber(total * 100)}% on hit to release a golden wave and heal yourself for ${RADIANCE_HEAL_FRACTION * 100}% max HP.`;
     case "marking": return `Dash through foes to make them take ${formatNumber(total)}× damage from all sources for 4s.`;
@@ -56,6 +69,11 @@ function weaponUpgradeDescription(id, amount, owner) {
       const slowdown = (1 - bombThrowSpeedMultiplier(total)) * 100;
       return `+${formatNumber(damage)}% bomb damage and a bigger shell. ${formatNumber(slowdown)}% slower throws in total.`;
     }
+    case "biggerShield": {
+      const slowdown = (1 - shieldBashSpeedMultiplier(total)) * 100;
+      return `+${amount * SHIELD_WIDTH_PER_PICK} px bash width and +${formatNumber(amount * SHIELD_DAMAGE_PER_PICK * 100)}% damage. ${formatNumber(slowdown)}% slower bashes in total.`;
+    }
+    case "shockwave": return `${formatNumber(total * 100)}% per bash to launch a wave that deals ${SHIELD_SHOCKWAVE_DAMAGE}× damage and knocks enemies back.`;
     case "fragments": return `+${amount} fragments that travel twice the blast radius.`;
     case "clusters": return "Replace fragments with small bombs that land near the main blast.";
     case "splitting": return "Each main bomb bounce throws two smaller bombs sideways.";
@@ -188,8 +206,8 @@ function hitWithBlade(zombie, owner, bossMultiplier, dx, dy, angle, damageScale 
   applyStatusEffects(zombie, owner);
   const critical = owner.criticalHit > 0 && Math.random() < owner.criticalHit;
   const damage = owner.damage * damageScale * (isBoss ? bossMultiplier : 1);
-  const reach = isBoss ? clamp(Math.hypot(dx, dy) - zombie.radius * 0.72, owner.radius,
-    bossMultiplier === 3 ? saberReach(owner) : owner.katanaReach) : 0;
+  const meleeReach = owner.weapon === "shield" ? shieldReach(owner) : bossMultiplier === 3 ? saberReach(owner) : owner.katanaReach;
+  const reach = isBoss ? clamp(Math.hypot(dx, dy) - zombie.radius * 0.72, owner.radius, meleeReach) : 0;
   const contact = isBoss ? offsetTarget(owner, angle, reach) : null;
   damageZombie(zombie, damage * (critical ? CRITICAL_DAMAGE_MULTIPLIER : 1), owner, {
     critical, contact, direction: isBoss ? angle + Math.PI / 2 : null, weaponHit: true
@@ -212,9 +230,6 @@ function thunderingRicochets(rank) {
 }
 
 function triggerWeaponHitUpgrades(zombie, owner) {
-  if (owner.charming > 0 && zombie.type !== "boss" && isHostileZombie(zombie) && Math.random() < owner.charming) {
-    charmZombie(zombie, owner === partner ? 1 : 0);
-  }
   if (owner.thundering > 0 && Math.random() < thunderingChance(owner.thundering)) {
     strikeWithLightning(zombie, owner);
   }
@@ -350,6 +365,150 @@ function saberCrossSlash(dash, owner) {
   }
 }
 
+function shieldReach(owner) {
+  return SHIELD_BASE_REACH + (owner.range - KATANA_STARTING_RANGE) * SHIELD_RANGE_UNIT;
+}
+
+function shieldHalfWidth(owner) {
+  return SHIELD_BASE_HALF_WIDTH + owner.biggerShield * SHIELD_WIDTH_PER_PICK / 2;
+}
+
+function shieldDamageMultiplier(rank) {
+  return 1 + rank * SHIELD_DAMAGE_PER_PICK;
+}
+
+function shieldBashSpeedMultiplier(rank) {
+  return 1 - 0.18 * rank / (rank + 5);
+}
+
+function createShieldBash(owner, angle, delay, primary = false) {
+  const dx = Math.cos(angle);
+  const dy = Math.sin(angle);
+  const length = Math.min(shieldReach(owner), distanceToArenaEdge(owner, dx, dy));
+  const duration = Math.max(0.06, length / (owner.projectileSpeed * shieldBashSpeedMultiplier(owner.biggerShield)));
+  return {
+    kind: "bash", x: owner.x, y: owner.y, angle, dx, dy, length, speed: length / duration, halfWidth: shieldHalfWidth(owner),
+    primary, delay, travel: 0, ownerIndex: owner === partner ? 1 : 0, hitZombieIds: new Set()
+  };
+}
+
+function startShieldAttack(target, owner) {
+  if (owner.shieldBashing || owner.attackCharges <= 0) return;
+  const charges = owner.attackCharges;
+  const angle = Math.atan2(target.y - owner.y, target.x - owner.x);
+  owner.shieldAngle = angle;
+  owner.shieldBashing = true;
+  owner.attackCharges = 0;
+  owner.rechargeTimer = 0;
+
+  const primary = createShieldBash(owner, angle, 0, true);
+  shieldAttacks.push(primary);
+  if (charges > 1) {
+    const side = Math.random() < 0.5 ? -1 : 1;
+    const delay = Math.min(0.048, 0.24 / (charges - 1));
+    const pairs = Math.ceil((charges - 1) / 2);
+    for (let index = 1; index < charges; index++) {
+      const spread = side * (index % 2 ? 1 : -1) * SHIELD_BURST_SPREAD * Math.ceil(index / 2) / pairs;
+      shieldAttacks.push(createShieldBash(owner, angle + spread, index * delay));
+    }
+  }
+  if (owner.echo > 0 && Math.random() < owner.echo) {
+    shieldAttacks.push(createShieldBash(owner, angle, primary.length / primary.speed + KATANA_ECHO_DELAY));
+  }
+  if (owner.swirling > 0 && Math.random() < owner.swirling) startKatanaSwing(owner, angle, false, true);
+}
+
+function updateShieldBash(attack, owner, previous) {
+  // Sweep from the last shield position, including movement during the thrust.
+  const movedX = previous > 0 ? attack.x - owner.x : 0;
+  const movedY = previous > 0 ? attack.y - owner.y : 0;
+  const start = (attack.head ?? previous) + movedX * attack.dx + movedY * attack.dy;
+  const lateralShift = movedY * attack.dx - movedX * attack.dy;
+  attack.x = owner.x;
+  attack.y = owner.y;
+  attack.head = Math.min(attack.travel, distanceToArenaEdge(owner, attack.dx, attack.dy));
+  const near = Math.min(start, attack.head);
+  const far = Math.max(start, attack.head);
+  const left = Math.min(0, lateralShift) - attack.halfWidth;
+  const right = Math.max(0, lateralShift) + attack.halfWidth;
+  for (const zombie of zombies) {
+    if (!isHostileZombie(zombie) || attack.hitZombieIds.has(zombie.id)) continue;
+    const dx = zombie.x - attack.x;
+    const dy = zombie.y - attack.y;
+    const along = dx * attack.dx + dy * attack.dy;
+    const side = dx * -attack.dy + dy * attack.dx;
+    const gapX = Math.max(near - along, along - far, 0);
+    const gapY = Math.max(left - side, side - right, 0);
+    if (gapX * gapX + gapY * gapY > zombie.radius ** 2) continue;
+    attack.hitZombieIds.add(zombie.id);
+    hitWithBlade(zombie, owner, SHIELD_BOSS_DAMAGE_MULTIPLIER, attack.dx, attack.dy, attack.angle,
+      shieldDamageMultiplier(owner.biggerShield));
+    addWeaponHitEffect({ kind: "shieldImpact", x: zombie.x, y: zombie.y, angle: attack.angle }, 0.24);
+  }
+  if (attack.travel < attack.length) return;
+  if (attack.primary) attack.retractTime = SHIELD_RETRACT_TIME;
+  const tip = offsetTarget(attack, attack.angle, attack.head);
+  if (owner.shockwave > 0 && Math.random() < owner.shockwave) {
+    addWeaponHitEffect({ kind: "shieldImpact", ...tip, angle: attack.angle, charged: true }, 0.3);
+    shieldAttacks.push({ ...tip, kind: "shockwave", angle: attack.angle, dx: attack.dx, dy: attack.dy,
+      speed: SHIELD_SHOCKWAVE_SPEED, length: SHIELD_SHOCKWAVE_RANGE, travel: 0, delay: 0, ownerIndex: attack.ownerIndex,
+      damage: owner.damage * SHIELD_SHOCKWAVE_DAMAGE, hitZombieIds: new Set() });
+  } else {
+    addWeaponHitEffect({ kind: "shieldImpact", ...tip, angle: attack.angle }, 0.2);
+  }
+}
+
+function updateShieldShockwave(wave, owner, previous) {
+  const sin = Math.sin(SHIELD_SHOCKWAVE_ANGLE);
+  const cos = Math.cos(SHIELD_SHOCKWAVE_ANGLE);
+  for (const zombie of zombies) {
+    if (!isHostileZombie(zombie) || wave.hitZombieIds.has(zombie.id)) continue;
+    const dx = zombie.x - wave.x;
+    const dy = zombie.y - wave.y;
+    const distance = Math.hypot(dx, dy);
+    if (distance + zombie.radius < previous || distance - zombie.radius > wave.travel) continue;
+    const along = dx * wave.dx + dy * wave.dy;
+    const side = Math.abs(dx * -wave.dy + dy * wave.dx);
+    if (along * sin - side * cos < -zombie.radius) continue;
+    wave.hitZombieIds.add(zombie.id);
+    const bossMultiplier = zombie.type === "boss" ? SHIELD_BOSS_DAMAGE_MULTIPLIER : 1;
+    damageZombie(zombie, wave.damage * bossMultiplier, owner, { source: wave });
+    if (isHostileZombie(zombie)) {
+      const overlap = dx === 0 && dy === 0;
+      knockBackZombie(zombie, owner.knockback, overlap ? wave.dx : dx, overlap ? wave.dy : dy);
+    }
+  }
+}
+
+function updateShieldAttacks(dt) {
+  if (!shieldAttacks.length) return;
+  const active = shieldAttacks;
+  shieldAttacks = [];
+  for (const attack of active) {
+    const owner = attack.ownerIndex === 1 ? partner : player;
+    if (!owner || (attack.kind === "bash" && owner.health <= 0)) {
+      if (owner && attack.primary) owner.shieldBashing = false;
+      continue;
+    }
+    if (attack.retractTime > 0) {
+      attack.retractTime -= dt;
+      if (attack.retractTime > 0) shieldAttacks.push(attack);
+      else owner.shieldBashing = false;
+      continue;
+    }
+    const waiting = Math.min(attack.delay, dt);
+    attack.delay -= waiting;
+    const travelTime = dt - waiting;
+    if (travelTime > 0) {
+      const previous = attack.travel;
+      attack.travel = Math.min(attack.length, previous + attack.speed * travelTime);
+      if (attack.kind === "bash") updateShieldBash(attack, owner, previous);
+      else updateShieldShockwave(attack, owner, previous);
+    }
+    if (attack.travel < attack.length || attack.retractTime > 0) shieldAttacks.push(attack);
+  }
+}
+
 function bombRadius(owner) {
   return BOMB_BASE_RADIUS + owner.explosionRange * BOMB_RANGE_UNIT;
 }
@@ -479,6 +638,7 @@ function updateWeaponAttacks(dt) {
   saberEffects = saberEffects.filter(effect => effect.life > 0);
   updateSaberDash(player, dt);
   updateSaberDash(partner, dt);
+  updateShieldAttacks(dt);
   // Keep the new bombs produced by bounces or detonations for the next frame.
   const active = bombs;
   bombs = [];
@@ -494,7 +654,7 @@ function barrierRadius(points) {
 
 function updateBarrierHits(zombie, owners, dt) {
   for (const [slot, owner] of owners.entries()) {
-    if (zombie.dead) break;
+    if (!isHostileZombie(zombie)) break;
     if (!owner || owner.health <= 0 ||
         Math.hypot(zombie.x - owner.x, zombie.y - owner.y) > barrierRadius(owner.barrier) + zombie.radius) {
       if (zombie.barrierHitTimers) zombie.barrierHitTimers[slot] = null;
@@ -508,7 +668,7 @@ function updateBarrierHits(zombie, owners, dt) {
       continue;
     }
     timers[slot] -= dt;
-    while (timers[slot] <= 1e-8 && !zombie.dead) {
+    while (timers[slot] <= 1e-8 && isHostileZombie(zombie)) {
       timers[slot] += BARRIER_TICK_INTERVAL;
       damageZombie(zombie, owner.damage * BARRIER_TICK_DAMAGE_SCALE, owner);
     }
@@ -546,6 +706,15 @@ function weaponPauseStats(fighter) {
       ["Fragments", fighter.fragments, "fragments"],
       ["Clusters", fighter.clusters ? "Unlocked" : "Locked"],
       ["Splitting", fighter.splitting ? "Unlocked" : "Locked"]
+    ];
+    case "shield": return [
+      ["Bash reach", `${shieldReach(fighter)} px`, "range"],
+      ["Bash width", `${shieldHalfWidth(fighter) * 2} px`, "biggerShield"],
+      ["Echo chance", percent(fighter.echo), "echo"],
+      ["Stun duration", `${formatNumber(fighter.stunning)}s`, "stunning"],
+      ["Swirling chance", percent(fighter.swirling), "swirling"],
+      ["Shockwave chance", percent(fighter.shockwave), "shockwave"],
+      ["Rampage duration", `${fighter.rampage}s`, "rampage"]
     ];
     default: return [];
   }
@@ -606,6 +775,8 @@ function drawSpecialWeaponArtwork(weapon) {
     ctx.lineTo(86, 10);
     ctx.lineTo(-43, 10);
     ctx.fill();
+  } else if (weapon === "shield") {
+    drawShieldPlate(0, 0, -0.22, 2.45);
   } else {
     ctx.scale(4.4, 4.4);
     drawBombBody(0, 3, 14, -0.3);
@@ -948,7 +1119,328 @@ function drawWeaponHitEffects() {
   for (const effect of weaponHitEffects) {
     const progress = 1 - effect.life / effect.duration;
     if (effect.kind === "lightning") drawThundering(effect.points, progress);
-    else drawRadiance(effect, progress);
+    else if (effect.kind === "radiance") drawRadiance(effect, progress);
+    else drawShieldImpact(effect, progress);
+  }
+}
+
+function drawShieldPlate(x, y, angle, scale = 1, energy = 0) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  ctx.scale(scale, scale);
+  const steel = ctx.createLinearGradient(-19, -32, 24, 28);
+  steel.addColorStop(0, "#e2eef2");
+  steel.addColorStop(0.33, "#7d9eae");
+  steel.addColorStop(0.56, "#345565");
+  steel.addColorStop(1, "#20333f");
+  ctx.beginPath();
+  ctx.moveTo(-17, -25);
+  ctx.lineTo(7, -34);
+  ctx.quadraticCurveTo(25, -25, 27, -10);
+  ctx.lineTo(28, 7);
+  ctx.quadraticCurveTo(23, 24, 5, 35);
+  ctx.lineTo(-17, 26);
+  ctx.quadraticCurveTo(-25, 0, -17, -25);
+  ctx.closePath();
+  ctx.fillStyle = steel;
+  ctx.fill();
+  ctx.lineWidth = 5;
+  ctx.strokeStyle = "#172530";
+  ctx.stroke();
+  ctx.lineWidth = 1.8;
+  ctx.strokeStyle = "#c2e0e6";
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.moveTo(-9, -17);
+  ctx.lineTo(6, -23);
+  ctx.lineTo(19, -11);
+  ctx.lineTo(20, 7);
+  ctx.lineTo(5, 24);
+  ctx.lineTo(-9, 17);
+  ctx.closePath();
+  ctx.fillStyle = "#1c3441c9";
+  ctx.fill();
+  ctx.lineWidth = 1.4;
+  ctx.strokeStyle = "#a4c7cc";
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(-4, 0);
+  ctx.lineTo(6, -11);
+  ctx.lineTo(16, 0);
+  ctx.lineTo(6, 11);
+  ctx.closePath();
+  ctx.fillStyle = "#d6a467";
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(6, -7);
+  ctx.lineTo(12, 0);
+  ctx.lineTo(6, 7);
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = "#fff0c1";
+  ctx.stroke();
+  ctx.fillStyle = "#e2d4b8";
+  for (const [rivetX, rivetY] of [[-13, -22], [8, -27], [20, -14], [20, 14], [7, 27], [-13, 22]]) {
+    ctx.beginPath();
+    ctx.arc(rivetX, rivetY, 1.6, 0, FULL_CIRCLE);
+    ctx.fill();
+  }
+  if (energy > 0) {
+    ctx.globalCompositeOperation = "lighter";
+    ctx.globalAlpha *= energy;
+    ctx.shadowColor = "#69bfff";
+    ctx.shadowBlur = reducedMotion.matches ? 0 : 14;
+    ctx.strokeStyle = "#d2f7ff";
+    ctx.lineWidth = 2.7;
+    ctx.beginPath();
+    ctx.moveTo(6, -33);
+    ctx.quadraticCurveTo(32, -20, 28, 1);
+    ctx.quadraticCurveTo(29, 22, 6, 34);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(-2, 0);
+    ctx.lineTo(6, -9);
+    ctx.lineTo(14, 0);
+    ctx.lineTo(6, 9);
+    ctx.closePath();
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawHeldShield(owner, bash) {
+  ctx.save();
+  ctx.translate(owner.x, owner.y);
+  ctx.rotate(bash?.angle ?? owner.shieldAngle);
+  if (owner.health <= 0) ctx.globalAlpha *= 0.42;
+  const guard = owner.radius + 2;
+  const head = bash?.head ?? bash?.travel ?? 0;
+  const returning = (bash?.retractTime ?? SHIELD_RETRACT_TIME) / SHIELD_RETRACT_TIME;
+  const grip = guard + Math.max(0, head - guard) * returning;
+  const elbow = guard - 9 + (grip - guard) * 0.45;
+  ctx.lineCap = "round";
+  ctx.strokeStyle = "#22252b";
+  ctx.lineWidth = 10;
+  for (const side of [-1, 1]) {
+    ctx.beginPath();
+    ctx.moveTo(13, side * 15);
+    ctx.quadraticCurveTo(elbow, side * 23, grip, side * 17);
+    ctx.stroke();
+  }
+  ctx.fillStyle = "#c79668";
+  for (const side of [-1, 1]) {
+    ctx.beginPath();
+    ctx.arc(grip - 5, side * 18, 5, 0, FULL_CIRCLE);
+    ctx.fill();
+  }
+  const rank = owner.biggerShield;
+  drawShieldPlate(grip, 0, bash ? 0 : -0.12, 0.8 + 0.35 * rank / (rank + 5), Math.min(1, head / 55) * returning);
+  ctx.restore();
+}
+
+function drawShieldAim(owner, angle) {
+  const length = Math.min(shieldReach(owner), distanceToArenaEdge(owner, Math.cos(angle), Math.sin(angle)));
+  const start = Math.min(owner.radius + 7, length);
+  const width = shieldHalfWidth(owner);
+  ctx.save();
+  ctx.translate(owner.x, owner.y);
+  ctx.rotate(angle);
+  const tint = ctx.createLinearGradient(start, 0, length, 0);
+  tint.addColorStop(0, "#75bdfa06");
+  tint.addColorStop(1, "#8ad8fa2f");
+  ctx.fillStyle = tint;
+  ctx.fillRect(start, -width, length - start, width * 2);
+  ctx.strokeStyle = "#a4def160";
+  ctx.lineWidth = 1.7;
+  ctx.beginPath();
+  for (const side of [-1, 1]) {
+    ctx.moveTo(start, side * width);
+    ctx.lineTo(length, side * width);
+  }
+  ctx.stroke();
+  ctx.strokeStyle = "#daf8ffe0";
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  for (const side of [-1, 1]) {
+    ctx.moveTo(Math.max(start, length - 13), side * width);
+    ctx.lineTo(length, side * width);
+    ctx.lineTo(length, side * (width - 10));
+  }
+  ctx.moveTo(length - 4, -7);
+  ctx.lineTo(length + 4, 0);
+  ctx.lineTo(length - 4, 7);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawShieldBash(attack) {
+  const head = attack.head ?? attack.travel;
+  if (head <= 0) return;
+  const tail = Math.max(0, head - 115);
+  const shoulder = (tail + head) / 2;
+  const span = attack.halfWidth;
+  const crown = Math.min(24, span * 0.65);
+  ctx.save();
+  ctx.translate(attack.x, attack.y);
+  ctx.rotate(attack.angle);
+  ctx.globalCompositeOperation = "lighter";
+  const wake = ctx.createLinearGradient(tail, 0, head, 0);
+  wake.addColorStop(0, "#8261e300");
+  wake.addColorStop(0.48, "#696bfa45");
+  wake.addColorStop(0.8, "#25a6ff90");
+  wake.addColorStop(1, "#b0f6ffbb");
+  ctx.fillStyle = wake;
+  ctx.beginPath();
+  ctx.moveTo(tail, -span * 0.2);
+  ctx.quadraticCurveTo(shoulder, -span * 0.46, head - crown * 0.48, -span * 1.04);
+  ctx.quadraticCurveTo(head + crown * 1.9, 0, head - crown * 0.48, span * 1.04);
+  ctx.quadraticCurveTo(shoulder, span * 0.46, tail, span * 0.2);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = "#59baff80";
+  ctx.lineWidth = 8;
+  ctx.beginPath();
+  ctx.moveTo(head - crown * 0.65, -span);
+  ctx.quadraticCurveTo(head + crown * 1.85, 0, head - crown * 0.65, span);
+  ctx.stroke();
+  ctx.strokeStyle = "#f1ffff";
+  ctx.lineWidth = 2.7;
+  ctx.stroke();
+
+  const streak = ctx.createLinearGradient(tail, 0, head, 0);
+  streak.addColorStop(0, "#9181ff00");
+  streak.addColorStop(0.65, "#849aff8a");
+  streak.addColorStop(1, "#d8fbffe8");
+  ctx.strokeStyle = streak;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  for (const side of [-1, 1]) {
+    ctx.moveTo(tail, side * span * 0.6);
+    ctx.quadraticCurveTo(shoulder, side * span * 0.65, head - 13, side * span * 0.96);
+    ctx.moveTo(shoulder, side * span * 0.28);
+    ctx.lineTo(head + 5, side * span * 0.56);
+  }
+  ctx.stroke();
+
+  if (settings.particles && !reducedMotion.matches) {
+    ctx.strokeStyle = "#c4f7ffc9";
+    ctx.lineWidth = 1.7;
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const progress = (head * 0.017 + i * 0.29) % 1;
+      const x = head - progress * (head - tail);
+      const y = (i % 2 ? 1 : -1) * span * (0.39 + progress * 0.74);
+      ctx.moveTo(x, y);
+      ctx.lineTo(x - 4 - 15 * progress, y * 0.92);
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawShieldShockwave(wave) {
+  const radius = wave.travel;
+  if (radius <= 0) return;
+  const inside = Math.max(0, radius - 34);
+  const angle = SHIELD_SHOCKWAVE_ANGLE;
+  const fade = clamp(Math.min(radius / 21, (wave.length - radius) / 40), 0, 1);
+  ctx.save();
+  ctx.translate(wave.x, wave.y);
+  ctx.rotate(wave.angle);
+  ctx.globalAlpha *= fade;
+  ctx.globalCompositeOperation = "lighter";
+  const light = ctx.createRadialGradient(0, 0, inside, 0, 0, radius);
+  light.addColorStop(0, "#8666ff00");
+  light.addColorStop(0.44, "#6265ff65");
+  light.addColorStop(0.8, "#22b1ffbb");
+  light.addColorStop(1, "#c4faff");
+  ctx.fillStyle = light;
+  ctx.beginPath();
+  ctx.arc(0, 0, radius, -angle, angle);
+  ctx.quadraticCurveTo(inside + 9, radius * 0.34, inside * Math.cos(angle * 0.8), inside * Math.sin(angle * 0.8));
+  ctx.arc(0, 0, inside, angle * 0.8, -angle * 0.8, true);
+  ctx.quadraticCurveTo(inside + 9, -radius * 0.34, radius * Math.cos(angle), -radius * Math.sin(angle));
+  ctx.closePath();
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(0, 0, radius, -angle, angle);
+  ctx.strokeStyle = "#37a9ff94";
+  ctx.lineWidth = 10;
+  ctx.stroke();
+  ctx.shadowColor = "#55d8ff";
+  ctx.shadowBlur = reducedMotion.matches ? 0 : 21;
+  ctx.strokeStyle = "#eeffff";
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+
+  for (const [offset, span, color] of [[12, 0.78, "#83e3ffb0"], [29, 0.56, "#9b95ff86"]]) {
+    if (radius <= offset) continue;
+    ctx.beginPath();
+    ctx.arc(0, 0, radius - offset, -angle * span, angle * span);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+  if (settings.particles && !reducedMotion.matches) {
+    ctx.strokeStyle = "#c9efffce";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    for (let i = 0; i < 16; i++) {
+      const ray = angle * (i / 7.5 - 1);
+      const lag = (i * 13 + radius * 0.48) % 31;
+      const outer = Math.max(0, radius + 8 - lag);
+      const inner = Math.max(0, outer - 5 - (i % 4) * 4);
+      ctx.moveTo(Math.cos(ray) * inner, Math.sin(ray) * inner);
+      ctx.lineTo(Math.cos(ray) * outer, Math.sin(ray) * outer);
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawShieldImpact(effect, progress) {
+  ctx.save();
+  ctx.translate(effect.x, effect.y);
+  ctx.rotate(effect.angle);
+  ctx.globalAlpha *= (1 - progress) ** 1.8;
+  ctx.globalCompositeOperation = "lighter";
+  const scale = effect.charged ? 1.65 : 1;
+  const stretch = (12 + progress * 43) * scale;
+  const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, stretch * 1.12);
+  glow.addColorStop(0, "#e1ffffbc");
+  glow.addColorStop(0.35, "#4bd6ff72");
+  glow.addColorStop(1, "#688cff00");
+  ctx.fillStyle = glow;
+  ctx.fillRect(-stretch * 1.12, -stretch * 1.12, stretch * 2.24, stretch * 2.24);
+  ctx.strokeStyle = "#86d6ffbe";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, stretch * 0.36, stretch, 0, 0, FULL_CIRCLE);
+  ctx.stroke();
+  ctx.strokeStyle = "#efffff";
+  ctx.lineWidth = 2.3;
+  ctx.beginPath();
+  for (const side of [-1, 1]) {
+    ctx.moveTo(-stretch * 0.22, side * stretch * 0.14);
+    ctx.lineTo(stretch * 0.55, side * stretch);
+    ctx.moveTo(stretch * 0.14, side * stretch * 0.12);
+    ctx.lineTo(stretch * 1.2, side * stretch * 0.38);
+    if (effect.charged && settings.particles && !reducedMotion.matches) {
+      ctx.moveTo(stretch * 0.55, side * stretch * 0.47);
+      ctx.lineTo(stretch * 1.28, side * stretch * 0.66);
+    }
+  }
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawShieldAttacks() {
+  for (const attack of shieldAttacks) {
+    if (attack.primary || attack.travel <= 0) continue;
+    if (attack.kind === "bash") drawShieldBash(attack);
+    else drawShieldShockwave(attack);
   }
 }
 
@@ -1042,26 +1534,20 @@ function drawSpecialFighter(fighter) {
     }
     ctx.restore();
   }
+  const shieldBash = fighter.shieldBashing
+    ? shieldAttacks.find(attack => attack.primary && attack.ownerIndex === (fighter === partner ? 1 : 0))
+    : null;
+  if (shieldBash && (shieldBash.head ?? shieldBash.travel) > fighter.radius && !shieldBash.retractTime) drawShieldBash(shieldBash);
   fighter.draw();
   if (fighter.weapon === "bow") {
     drawHeldBow(fighter);
     if (fighter.bowCharge) drawBowCharge(fighter);
   }
+  if (fighter.weapon === "shield") drawHeldShield(fighter, shieldBash);
 }
 
 function drawHeldBow(owner) {
   const charge = owner.bowCharge;
-  if (state === "playing" && owner.health > 0) {
-    const stickAim = stickAimFor(owner);
-    if (owner === player && (stickAim || (charge && charge.source !== "arena"))) bowMouseTarget = null;
-    const mouse = owner === player && coopMode !== "controllers" && attackStick.pointerId === null ? bowMouseTarget : null;
-    const target = charge?.target ?? mouse;
-    if (stickAim) owner.bowAngle = Math.atan2(stickAim.y, stickAim.x);
-    else if (target && (target.x !== owner.x || target.y !== owner.y)) {
-      owner.bowAngle = Math.atan2(target.y - owner.y, target.x - owner.x);
-    }
-  }
-
   const tension = charge ? clamp(charge.seconds / bowChargeLimit(owner), 0, 1) : 0;
   const grip = owner.radius + 11;
   const tip = grip - 9 - 6 * tension;

@@ -716,6 +716,17 @@
     </header>
     <div class="patch-releases">
       <section class="patch-release">
+        <h3><span>0.11.0</span> Shield and combat tuning</h3>
+        <ul>
+          <li>Added Shield, unlocked at 3,000 on Normal. Bash while moving, launch Shockwaves, and deal 4× damage to the Zombie Boss.</li>
+          <li>Updated aim indicators for mouse, touch, and controller. The health and attack bars now show their counters inside the bars.</li>
+          <li>Charming can revive defeated zombies at full health as allies. Boss hits can knock them back.</li>
+          <li>Long knockback travels smoothly. Defenders deal double damage and knockback with a cooldown, and Defender hits and bomb blasts push enemies away from their owner.</li>
+          <li>Easy starts with six zombies and spawns more throughout the run. Enemy damage, movement speed, and attack speed grow more slowly.</li>
+          <li>Gray weapon chests now drop on 0.01% of kills on Easy and 0.02% on Normal. Locked Bow and Bomb cards explain how to find them.</li>
+        </ul>
+      </section>
+      <section class="patch-release">
         <h3><span>0.10.3</span> Weapon chest drop rates</h3>
         <ul>
           <li>Gray weapon chests are 10 times as likely to drop on every difficulty.</li>
@@ -825,7 +836,7 @@
   <script src="./weapons.js"></script>
   <script>
     // Update this single value for each release, following MAJOR.MINOR.PATCH.
-    const APP_VERSION = "0.10.3";
+    const APP_VERSION = "0.11.0";
     const HIGH_SCORE_KEY = "ninja-head-survival-high-score";
     const SAVED_RUN_KEY = "ninja-head-survival-run";
     const COOP_SAVED_RUN_KEY = "ninja-head-survival-coop-run";
@@ -834,7 +845,7 @@
     const RUN_SAVE_VERSION = 3;
     const SETTINGS_KEY = "ninja-head-survival-settings";
     const CHEST_DROP_CHANCE = 0.01;
-    const WEAPON_DROP_CHANCES = { easy: 0.00001, normal: 0.0001, hard: 0.0005 };
+    const WEAPON_DROP_CHANCES = { easy: 0.0001, normal: 0.0002, hard: 0.0005 };
     const COOP_CHEST_DROP_SCALE = 0.35;
     const FLESH_DROP_CHANCE = 0.05;
     const SCORE_UPGRADE_MILESTONES = [
@@ -853,21 +864,23 @@
     const EARLY_ENEMY_SCALING_REDUCTION = 0.12;
     const LATE_GAME_SCORE = 10000;
     const HARD_LATE_SCALING_SCORE = 1000;
+    const ZOMBIE_DAMAGE_SCALING_STEP = 55;
+    const ZOMBIE_SPEED_SCALING_FACTOR = 0.4;
     const ZOMBIE_SPAWN_SURGE_SCORE = 1000;
     const NORMAL_EARLY_ZOMBIE_SPAWN_LIMIT = 8;
     const NORMAL_ZOMBIE_SPAWN_LIMIT = 64; // Late-game spawn events per second before hordes.
     const DIFFICULTIES = {
       easy: {
-        label: "Easy", accent: "#a9cb91", description: "4 starting zombies · Half scaling",
-        startingZombies: 4, startingSpawnRate: 0.5, enemyScale: 0.5, lateScale: 0
+        label: "Easy", accent: "#a9cb91", description: "6 starting zombies · Half scaling",
+        startingZombies: 6, startingSpawnRate: 0.75, spawnScale: 0.625, enemyScale: 0.5, lateScale: 0
       },
       normal: {
         label: "Normal", accent: "#e4be76", description: "8 starting zombies · Standard scaling",
-        startingZombies: 8, startingSpawnRate: 1, enemyScale: 1, lateScale: 0
+        startingZombies: 8, startingSpawnRate: 1, spawnScale: 1, enemyScale: 1, lateScale: 0
       },
       hard: {
         label: "Hard", accent: "#ff796b", description: "Double scaling · Escalates after 1,000 kills",
-        startingZombies: 8, startingSpawnRate: 1, enemyScale: 2, lateScale: 1
+        startingZombies: 8, startingSpawnRate: 1, spawnScale: 2, enemyScale: 2, lateScale: 1
       }
     };
     const DIFFICULTY_IDS = Object.keys(DIFFICULTIES);
@@ -876,7 +889,8 @@
       katana: { label: "Katana", accent: "#ef6f74", unlockScore: 150, description: "Sweep through nearby zombies. Slashes deal double damage to the Zombie Boss." },
       bow: { label: "Bow", accent: "#98cf88", unlockDrop: true, description: "Hold attack to draw the bow. Release to fire. Longer draws hit harder and pierce more enemies." },
       saber: { label: "Saber", accent: "#9bdafa", unlockScore: 1000, description: "Dash straight through zombies. You are invincible during the dash and deal triple slash damage to the Zombie Boss." },
-      bomb: { label: "Bomb", accent: "#ffc276", unlockDrop: true, description: "Lob a bomb that blasts nearby enemies on landing. Longer throws travel higher and take more time." }
+      bomb: { label: "Bomb", accent: "#ffc276", unlockDrop: true, description: "Lob a bomb that blasts nearby enemies on landing. Longer throws travel higher and take more time." },
+      shield: { label: "Shield", accent: "#a9d8e6", unlockScore: 3000, description: `Thrust the shield forward as you move. Shield attacks deal ${SHIELD_BOSS_DAMAGE_MULTIPLIER}× damage to the Zombie Boss.` }
     };
     const WEAPON_IDS = Object.keys(WEAPONS);
     const DROP_WEAPON_IDS = WEAPON_IDS.filter(weapon => WEAPONS[weapon].unlockDrop);
@@ -901,6 +915,8 @@
     const BURST_LAUNCH_DELAY = 0.045;
     const KNOCKBACK_DISTANCE = 8;
     const ZOMBIE_KNOCKBACK_DURATION = 0.08;
+    const ZOMBIE_KNOCKBACK_SPEED_LIMIT = 800;
+    const BOSS_ZOMBIE_KNOCKBACK = 15;
     const CRITICAL_DAMAGE_MULTIPLIER = 3;
     const EVENT_WARNING_DURATION = 3;
     const HORDE_DURATION = 15;
@@ -955,6 +971,9 @@
     const DEFENDER_TRANSITION_TIME = 0.4;
     const DEFENDER_ORBIT_RADIUS = 160;
     const DEFENDER_ANGULAR_SPEED = 2.7;
+    const DEFENDER_DAMAGE_MULTIPLIER = 2;
+    const DEFENDER_KNOCKBACK_MULTIPLIER = 2;
+    const DEFENDER_HIT_COOLDOWN = 1.25;
     const EXPLOSION_RADIUS = 75;
     const EXPLOSION_DURATION = 0.44;
     const MAX_DETAILED_EXPLOSIONS = 36;
@@ -1028,6 +1047,7 @@
       swirling: 1,
       charming: 1,
       radiance: 1,
+      shockwave: 1,
       clusters: 1,
       splitting: 1,
       slowness: MAX_ZOMBIE_SLOWNESS,
@@ -1240,7 +1260,7 @@
     const upgradeRerollButton = { x: WIDTH / 2 - 150, y: 650, width: 300, height: 58 };
     const arenaAttack = { pointerId: null, target: null };
     let upgradeJustClosed = false;
-    let bowMouseTarget = null;
+    let weaponMouseTarget = null;
     let quitPointerId = null;
 
     const UPGRADE_POOL = [
@@ -1308,7 +1328,19 @@
       { id: "clusters", name: "Clusters", icon: "CLSTR", rarity: "Mythic", value: 1 },
       { id: "splitting", name: "Splitting", icon: "SPLIT", rarity: "Exotic", value: 1 }
     ];
-    const WEAPON_DECKS = { shurican: UPGRADE_POOL, katana: KATANA_UPGRADES, bow: BOW_UPGRADES, saber: SABER_UPGRADES, bomb: BOMB_UPGRADES };
+    const SHIELD_UPGRADE_MULTIPLIERS = {
+      damage: 0.5, maxHealth: 2, healthRegeneration: 2, dodge: 2, knockback: 2,
+      armor: 2, consumableHealing: 2, guardianStrike: 2, defenders: 2
+    };
+    const SHIELD_UPGRADES = [
+      ...UPGRADE_POOL.filter(card => !["pierce", "moreProjectiles", "ricochet", "slowness", "chainReaction", "bounce"].includes(card.id)),
+      ...KATANA_UPGRADES.filter(card => ["range", "stunning", "echo", "swirling", "radiance", "guardianStrike", "rampage"].includes(card.id)),
+      { id: "biggerShield", name: "Bigger Shield", icon: "WIDE", rarity: "Rare", value: 1 },
+      { id: "shockwave", name: "Shockwave", icon: "WAVE", rarity: "Mythic", value: 0.05 }
+    ].map(card => ({ ...card, name: { projectileSpeed: "Bash Speed", burst: "Bursting" }[card.id] ?? card.name,
+      value: card.value * (SHIELD_UPGRADE_MULTIPLIERS[card.id] ?? 1) }));
+    const WEAPON_DECKS = { shurican: UPGRADE_POOL, katana: KATANA_UPGRADES, bow: BOW_UPGRADES, saber: SABER_UPGRADES,
+      bomb: BOMB_UPGRADES, shield: SHIELD_UPGRADES };
 
     function weaponScoreMode(mode, weapon) {
       return weapon && weapon !== "shurican" ? `${weapon}-${mode}` : mode;
@@ -1640,12 +1672,12 @@
         this.health = this.maxHealth;
         this.reviveProtection = 0;
         this.weapon = weapon;
-        this.damage = { katana: 3, bow: 2, saber: 4, bomb: 3 }[weapon] ?? 1;
+        this.damage = { katana: 3, bow: 2, saber: 4, bomb: 3, shield: 3 }[weapon] ?? 1;
         this.range = KATANA_STARTING_RANGE;
         this.swingSpeed = 1;
         this.echo = 0;
         this.stunning = 0;
-        this.knockback = weapon === "katana" || weapon === "bomb" ? 3 : 1;
+        this.knockback = ["katana", "bomb", "shield"].includes(weapon) ? 3 : 1;
         this.armor = 0;
         this.guardianStrike = 0;
         this.guardianShield = 0;
@@ -1656,7 +1688,7 @@
         this.finalShoutCooldown = 0;
         this.knockbackX = 0;
         this.knockbackY = 0;
-        this.attackCooldown = { katana: 0.7, saber: 0.95, bomb: 0.85 }[weapon] ?? PLAYER_BASE_ATTACK_COOLDOWN;
+        this.attackCooldown = { katana: 0.7, saber: 0.95, bomb: 0.85, shield: 0.75 }[weapon] ?? PLAYER_BASE_ATTACK_COOLDOWN;
         this.projectileSpeed = PLAYER_BASE_PROJECTILE_SPEED;
         this.healthRegeneration = 0;
         this.lifeSteal = 0;
@@ -1690,6 +1722,8 @@
         this.bowCharge = null;
         this.bowAngle = 0;
         this.saberDash = null;
+        this.biggerShield = this.shockwave = this.shieldAngle = 0;
+        this.shieldBashing = false;
       }
 
       get defenderRestDuration() {
@@ -1859,12 +1893,13 @@
         const variant = ZOMBIE_VARIANTS[type];
         this.radius = variant?.radius ?? 25;
         const scoreStrength = enemyScalingScore();
-        this.speed = (54 + Math.random() * 22) * (1 + Math.min(3, scoreStrength * 0.0005)) * (variant?.speed ?? 1);
+        const speedScore = scoreStrength * ZOMBIE_SPEED_SCALING_FACTOR;
+        this.speed = (54 + Math.random() * 22) * (1 + Math.min(3, speedScore * 0.0005)) * (variant?.speed ?? 1);
         this.maxHealth = (2 + scoreStrength * 0.04) * (variant?.health ?? 1);
         this.health = this.maxHealth;
-        this.baseAttackDamage = 1 + Math.floor(scoreStrength / 50) * 0.25;
+        this.baseAttackDamage = 1 + Math.floor(scoreStrength / ZOMBIE_DAMAGE_SCALING_STEP) * 0.25;
         this.attackDamage = this.baseAttackDamage * (variant?.damage ?? 1);
-        this.attackCooldown = Math.max(0.25, 1.1 - scoreStrength * 0.001) / (variant?.attackSpeed ?? 1);
+        this.attackCooldown = Math.max(0.25, 1.1 - speedScore * 0.001) / (variant?.attackSpeed ?? 1);
         this.damageReduction = variant?.damageReduction ?? 0;
         this.attackTimer = Math.random() * 0.25;
         this.shotTimer = SPITTER_SHOT_INTERVAL;
@@ -1893,7 +1928,7 @@
         updateZombieEffects(this, dt);
         if (this.dead) return;
         this.updateKnockback(dt);
-        if (this.stunTimer > 0 || !target) {
+        if (this.stunTimer > 0 || !target || !isCombatOpponent(this, target)) {
           this.updateShuffle(dt, 0, 0);
           return;
         }
@@ -1904,8 +1939,8 @@
         if (wasDashing) this.updateShuffle(dt, 0, 0);
         else this.updateShuffle(dt, this.x - startX, this.y - startY);
         if (this.type === "spitter") {
-          const score = enemyScalingScore();
-          const fireRateMultiplier = 1 + 2 * score / (SPITTER_DOUBLE_RATE_SCORE + score);
+          const speedScore = enemyScalingScore() * ZOMBIE_SPEED_SCALING_FACTOR;
+          const fireRateMultiplier = 1 + 2 * speedScore / (SPITTER_DOUBLE_RATE_SCORE + speedScore);
           this.shotTimer -= dt * fireRateMultiplier;
           if (this.shotTimer <= 0) {
             this.shotTimer += SPITTER_SHOT_INTERVAL;
@@ -1981,7 +2016,7 @@
         this.y = clamp(nextY, margin, HEIGHT - margin);
         this.knockbackX = this.x === nextX ? this.knockbackX - pushX : 0;
         this.knockbackY = this.y === nextY ? this.knockbackY - pushY : 0;
-        this.knockbackTime = remainingTime;
+        this.knockbackTime = this.knockbackX !== 0 || this.knockbackY !== 0 ? remainingTime : 0;
       }
 
       statusTints() {
@@ -2370,7 +2405,7 @@
         this.health = this.maxHealth;
         this.attackDamage *= 5;
         this.damageReduction = Math.min(0.95, 0.75 + 0.05 * encounterStrength);
-        this.attackCooldown *= Math.max(0.5, 3 - 0.05 * encounterStrength);
+        this.attackCooldown *= Math.max(0.5, 3 - 0.05 * encounterStrength * ZOMBIE_SPEED_SCALING_FACTOR);
         this.attackTimer = 0.6;
         this.summonTimer = BOSS_SUMMON_DELAY;
         this.phase = "walk";
@@ -2392,8 +2427,8 @@
         updateZombieEffects(this, dt);
         if (this.dead || !target) return;
         // Each defeated boss brings attack timings closer to half their starting duration.
-        const encounterStrength = bossesDefeated * DIFFICULTIES[difficulty].enemyScale;
-        const attackTime = dt / (0.5 + 0.5 * BOSS_ATTACK_TIME_DECAY ** encounterStrength);
+        const pacingStrength = bossesDefeated * DIFFICULTIES[difficulty].enemyScale * ZOMBIE_SPEED_SCALING_FACTOR;
+        const attackTime = dt / (0.5 + 0.5 * BOSS_ATTACK_TIME_DECAY ** pacingStrength);
         this.attackTimer = Math.max(0, this.attackTimer - attackTime);
         this.summonTimer = Math.max(0, this.summonTimer - dt);
         this.phaseTime += attackTime;
@@ -3268,11 +3303,16 @@
       return !zombie.dead && zombie.charmedBy == null;
     }
 
+    function isCombatOpponent(source, target) {
+      const targetIsAlly = target === player || target === partner || target.charmedBy != null;
+      return (source.charmedBy != null) !== targetIsAlly;
+    }
+
     function nearestCombatTarget(point, opponents, contactOnly = false) {
       let nearest = null;
       let nearestDistance = Infinity;
       for (const opponent of opponents) {
-        if (opponent.dead || opponent.health <= 0) continue;
+        if (opponent.dead || opponent.health <= 0 || !isCombatOpponent(point, opponent)) continue;
         const dx = point.x - opponent.x;
         const dy = point.y - opponent.y;
         const distance = dx * dx + dy * dy;
@@ -3294,6 +3334,7 @@
       katanaSwings = [];
       bombs = [];
       saberEffects = [];
+      shieldAttacks = [];
       weaponHitEffects = [];
       energyBalls = [];
       pendingExplosions = [];
@@ -3378,6 +3419,7 @@
         zombies,
         stars: stars.map(star => ({ ...star, hitZombieIds: [...star.hitZombieIds] })),
         katanaSwings: katanaSwings.map(swing => ({ ...swing, hitZombieIds: [...swing.hitZombieIds] })),
+        shieldAttacks: shieldAttacks.map(attack => ({ ...attack, hitZombieIds: [...attack.hitZombieIds] })),
         bombs,
         energyBalls, chests, consumables, arenaEvent, defeatedBosses,
         pendingExplosions: pendingExplosions.map(({ x, y, damage, ownerIndex }) => ({ x, y, damage, ownerIndex })),
@@ -3414,6 +3456,7 @@
         delete zombie.stunTimer;
         return zombie;
       }
+      if (zombie.knockbackTime > 0) zombie.knockbackTime = zombieKnockbackDuration(zombie, zombie.knockbackTime);
       if (zombie.charmedBy == null && data.frenzyTimer > 0) charmZombie(zombie, data.frenzyOwner);
       delete zombie.frenzyTimer;
       delete zombie.frenzyOwner;
@@ -3463,6 +3506,7 @@
         });
         const restoredEnergy = run.energyBalls.map(data => restoreEntity(EnergyBall, data));
         const restoredSwings = (run.katanaSwings ?? []).map(swing => ({ ...swing, hitZombieIds: new Set(swing.hitZombieIds) }));
+        const restoredShieldAttacks = (run.shieldAttacks ?? []).map(attack => ({ ...attack, hitZombieIds: new Set(attack.hitZombieIds) }));
         const restoredBombs = (run.bombs ?? []).map(data => restoreEntity(BombProjectile, data));
         const restoredChests = run.chests.filter(chest => chest.source !== "weaponDrop" || availableDropWeapons(chest, true).length)
           .map(data => restoreEntity(Chest, data));
@@ -3499,6 +3543,7 @@
         zombies = restoredZombies;
         stars = restoredStars;
         katanaSwings = restoredSwings;
+        shieldAttacks = restoredShieldAttacks;
         bombs = restoredBombs;
         energyBalls = restoredEnergy;
         chests = restoredChests;
@@ -3822,11 +3867,15 @@
       }
     }
 
+    function upgradeStatLimit(id, recipient) {
+      return id === "dodge" && recipient.weapon === "shield" ? 0.7 : UPGRADE_STAT_LIMITS[id];
+    }
+
     function isUpgradeMaxed(id, recipient = player) {
       if (id === "attackSpeed") return recipient.attackCooldown <= PLAYER_MIN_ATTACK_COOLDOWN + Number.EPSILON;
       if (id === "clusters" && recipient.fragments === 0) return true;
       if (id === "splitting" && recipient.jump === 0) return true;
-      const limit = UPGRADE_STAT_LIMITS[id];
+      const limit = upgradeStatLimit(id, recipient);
       return limit !== undefined && recipient[id] >= limit - Number.EPSILON;
     }
 
@@ -3839,15 +3888,15 @@
       const base = upgrade.id === "weakness" ? 1 : 0;
       const first = recipient[upgrade.id] === base ? FIRST_UPGRADE_BONUSES[upgrade.id] ?? upgrade.value : upgrade.value;
       const amount = first + (picks - 1) * upgrade.value;
-      const limit = UPGRADE_STAT_LIMITS[upgrade.id];
+      const limit = upgradeStatLimit(upgrade.id, recipient);
       return limit === undefined ? amount : clamp(limit - recipient[upgrade.id], 0, amount);
     }
 
     function upgradeDescription(upgrade, recipient = player) {
       const amount = getUpgradeAmount(upgrade, recipient);
       if (upgrade.id === "damage") {
-        const damage = recipient.weapon === "bomb" ? amount * bombDamageMultiplier(recipient.biggerBombs) : amount;
-        return `+${formatNumber(damage)} ${{ katana: "slash", saber: "dash", bow: "arrow", bomb: "blast" }[recipient.weapon] ?? "star"} damage`;
+        const damage = amount * ({ bomb: bombDamageMultiplier(recipient.biggerBombs), shield: shieldDamageMultiplier(recipient.biggerShield) }[recipient.weapon] ?? 1);
+        return `+${formatNumber(damage)} ${{ katana: "slash", saber: "dash", bow: "arrow", bomb: "blast", shield: "bash" }[recipient.weapon] ?? "star"} damage`;
       }
       if (upgrade.id === "attackSpeed") {
         const cooldown = recipient.attackCooldown * (1 - amount / 100);
@@ -3856,13 +3905,14 @@
       }
       if (upgrade.id === "projectileSpeed") {
         if (recipient.weapon === "bomb") return `+${formatNumber(amount * bombThrowSpeedMultiplier(recipient.biggerBombs))} throwing speed`;
+        if (recipient.weapon === "shield") return `+${formatNumber(amount * shieldBashSpeedMultiplier(recipient.biggerShield))} bash speed`;
         return `+${amount} projectile speed`;
       }
       if (upgrade.id === "swingSpeed") return `+${formatNumber(amount)}× swing speed`;
-      if (upgrade.id === "range") return `+${amount} range (${amount * (recipient.weapon === "saber" ? SABER_RANGE_UNIT : KATANA_RANGE_UNIT)} px)`;
+      if (upgrade.id === "range") return `+${amount} range (${amount * ({ saber: SABER_RANGE_UNIT, shield: SHIELD_RANGE_UNIT }[recipient.weapon] ?? KATANA_RANGE_UNIT)} px)`;
       const special = weaponUpgradeDescription(upgrade.id, amount, recipient);
       if (special) return special;
-      if (upgrade.id === "echo") return `+${formatNumber(amount * 100)}% chance to repeat a slash`;
+      if (upgrade.id === "echo") return `+${formatNumber(amount * 100)}% chance to repeat a ${recipient.weapon === "shield" ? "bash" : "slash"}`;
       if (upgrade.id === "stunning") return `+${formatNumber(amount)}s stun on hit. Bosses are immune.`;
       if (upgrade.id === "speed") return `+${amount} movement speed`;
       if (upgrade.id === "maxHealth") return `+${amount} maximum health`;
@@ -3879,7 +3929,8 @@
       if (upgrade.id === "consumableHealing") return `+${amount} health from each consumable`;
       if (upgrade.id === "reroll") return `+${amount} ${amount === 1 ? "reroll" : "rerolls"} per encounter`;
       if (upgrade.id === "pierce") return `+${amount} enemies pierced`;
-      if (upgrade.id === "burst") return `+${amount} stored attack charges`;
+      if (upgrade.id === "burst") return recipient.weapon === "shield"
+        ? `+${amount} stored ${amount === 1 ? "bash" : "bashes"}. Extra bashes fan out to either side.` : `+${amount} stored attack charges`;
       if (upgrade.id === "moreProjectiles") return `+${amount} simultaneous projectiles`;
       if (upgrade.id === "ricochet") return `+${amount} ricochets`;
       if (upgrade.id === "slowness") return `+${formatNumber(amount * 100)}% slow on hit for 3 seconds`;
@@ -3889,7 +3940,7 @@
       if (upgrade.id === "chainReaction") return `${formatNumber((recipient.chainReaction + amount) * 100)}% chance on hit to launch ${{ bomb: "8 small bombs", bow: "5 arrows" }[recipient.weapon] ?? "5 stars"}`;
       if (upgrade.id === "bounce") return `+${amount} wall ${amount === 1 ? "bounce" : "bounces"} per ${recipient.weapon === "bow" ? "arrow" : "star"}`;
       if (upgrade.id === "defenders") {
-        return `+${amount} orbiting shuriken. Active for ${DEFENDER_ACTIVE_TIME}s, rests for ${formatNumber(recipient.defenderRestDuration)}s.`;
+        return `+${amount} orbiting shuriken. ${DEFENDER_DAMAGE_MULTIPLIER}× damage, ${DEFENDER_KNOCKBACK_MULTIPLIER}× knockback, ${DEFENDER_HIT_COOLDOWN}s between hits. Active ${DEFENDER_ACTIVE_TIME}s, rests ${formatNumber(recipient.defenderRestDuration)}s.`;
       }
       return `+${formatNumber(amount)}x damage received while weakened`;
     }
@@ -3970,11 +4021,19 @@
 
     function defeatZombie(zombie, owner = player) {
       if (zombie.dead) return;
-      zombie.dead = true;
-      if (zombie.type === "exploder") {
-        for (let i = 0; i < 6; i++) fireEnergyBall(zombie, FULL_CIRCLE * i / 6);
+      const wasCharmed = zombie.charmedBy != null;
+      const shouldCharm = !wasCharmed && zombie.type !== "boss" &&
+        owner?.charming > 0 && Math.random() < owner.charming;
+      if (shouldCharm) {
+        zombie.health = zombie.maxHealth;
+        charmZombie(zombie, owner === partner ? 1 : 0);
+      } else {
+        zombie.dead = true;
+        if (zombie.type === "exploder") {
+          for (let i = 0; i < 6; i++) fireEnergyBall(zombie, FULL_CIRCLE * i / 6);
+        }
       }
-      if (zombie.charmedBy != null) return;
+      if (wasCharmed) return;
       killCount += 1;
       const unlockedByScore = difficulty === "normal" && WEAPON_SCORE_MILESTONES.get(killCount);
       if (unlockedByScore && !isWeaponUnlocked(unlockedByScore)) {
@@ -4039,6 +4098,7 @@
       const duration = finalShout ? FINAL_SHOUT_EFFECT_DURATION : bomb ? 0.62 : EXPLOSION_DURATION;
       const elements = bomb ? { ice: owner.slowness > 0, poison: owner.poison > 0, fire: owner.burning > 0, weakness: owner.weakness > 1 } : null;
       const source = { x, y };
+      const knockbackOrigin = bomb ? owner : source;
       explosionEffects.push({ x, y, radius, life: duration, duration, finalShout, elements });
       for (const zombie of zombies) {
         if (!isHostileZombie(zombie)) continue;
@@ -4048,7 +4108,7 @@
         if (bomb) applyStatusEffects(zombie, owner);
         const critical = bomb && owner.criticalHit > 0 && Math.random() < owner.criticalHit;
         damageZombie(zombie, damage * (critical ? CRITICAL_DAMAGE_MULTIPLIER : 1), owner, { source, critical, weaponHit: Boolean(bomb) });
-        if (knockback > 0 && !zombie.dead) knockBackZombie(zombie, knockback, dx || (dy === 0 ? 1 : 0), dy);
+        if (knockback > 0 && !zombie.dead) knockBackZombieFrom(zombie, knockback, knockbackOrigin);
         if (bomb === "main" && owner.chainReaction > 0 && Math.random() < owner.chainReaction) spawnChainBombs(zombie, owner);
       }
     }
@@ -4086,7 +4146,19 @@
         damageZombie(target, damage, owner, { source });
       } else {
         damageZombie(target, damage, null);
+        if (source.type === "boss" && attack !== "projectile" && target.charmedBy != null && !target.dead) {
+          const direction = bossKnockbackDirection(source, target, attack);
+          knockBackZombie(target, BOSS_ZOMBIE_KNOCKBACK, direction.x, direction.y);
+        }
       }
+    }
+
+    function bossKnockbackDirection(boss, target, attack) {
+      const dx = target.x - boss.x;
+      const dy = target.y - boss.y;
+      const distance = Math.hypot(dx, dy);
+      if (distance > 0) return { x: dx / distance, y: dy / distance };
+      return attack === "dash" ? { x: boss.dashX, y: boss.dashY } : { x: 1, y: 0 };
     }
 
     function armorDamageReduction(armor) {
@@ -4113,13 +4185,9 @@
       if (damageTaken > 0) spawnBlood(target.x, target.y, 7, "#c73535");
       if (settings.screenShake) shakeTime = Math.max(shakeTime, attacker?.type === "boss" ? 0.18 : 0.045);
       if (attacker?.type === "boss") {
-        const dx = target.x - attacker.x;
-        const dy = target.y - attacker.y;
-        const distance = Math.hypot(dx, dy);
-        const pushX = distance > 0 ? dx / distance : (attack === "dash" ? attacker.dashX : 1);
-        const pushY = distance > 0 ? dy / distance : (attack === "dash" ? attacker.dashY : 0);
-        target.knockbackX = 860 * pushX;
-        target.knockbackY = 860 * pushY;
+        const direction = bossKnockbackDirection(attacker, target, attack);
+        target.knockbackX = 860 * direction.x;
+        target.knockbackY = 860 * direction.y;
       }
       const shoutThreshold = target.maxHealth * FINAL_SHOUT_HEALTH_THRESHOLD;
       if (target.finalShoutReady && previousHealth >= shoutThreshold && target.health < shoutThreshold) {
@@ -4130,12 +4198,25 @@
       }
     }
 
+    function zombieKnockbackDuration(zombie, minimumTime) {
+      const distance = Math.hypot(zombie.knockbackX, zombie.knockbackY);
+      // Quadratic ease-out starts at twice the average travel speed.
+      return distance > 0 ? Math.max(minimumTime, 2 * distance / ZOMBIE_KNOCKBACK_SPEED_LIMIT) : 0;
+    }
+
     function knockBackZombie(zombie, knockback, dx, dy) {
-      if (zombie.type === "boss") return;
-      const distance = knockback * KNOCKBACK_DISTANCE / (Math.hypot(dx, dy) || 1);
+      const length = Math.hypot(dx, dy);
+      if (zombie.type === "boss" || knockback <= 0 || length === 0) return;
+      const distance = knockback * KNOCKBACK_DISTANCE / length;
       zombie.knockbackX += dx * distance;
       zombie.knockbackY += dy * distance;
-      zombie.knockbackTime = ZOMBIE_KNOCKBACK_DURATION;
+      zombie.knockbackTime = zombieKnockbackDuration(zombie, ZOMBIE_KNOCKBACK_DURATION);
+    }
+
+    function knockBackZombieFrom(zombie, knockback, origin) {
+      const dx = zombie.x - origin.x;
+      const dy = zombie.y - origin.y;
+      knockBackZombie(zombie, knockback, dx === 0 && dy === 0 ? 1 : dx, dy);
     }
 
     function triggerChainReaction(zombie, owner = player) {
@@ -4179,17 +4260,24 @@
         defender.x = owner.x + dx * orbitDistance;
         defender.y = owner.y + dy * orbitDistance;
         defender.scale = 1.7 * extension;
+        defender.hitCooldown = Math.max(0, (defender.hitCooldown ?? 0) - dt);
         if (!active) {
           defender.contacts.clear();
           continue;
         }
+        // Keep only overlaps that have already dealt damage so others can hit when ready.
         const contacts = new Set();
         for (const zombie of zombies) {
           if (!isHostileZombie(zombie) || Math.hypot(zombie.x - defender.x, zombie.y - defender.y) >= 24 + zombie.radius) continue;
+          if (defender.contacts.has(zombie.id)) {
+            contacts.add(zombie.id);
+            continue;
+          }
+          if (defender.hitCooldown > 0) continue;
           contacts.add(zombie.id);
-          if (defender.contacts.has(zombie.id)) continue;
-          damageZombie(zombie, owner.damage, owner, { source: defender });
-          if (!zombie.dead) knockBackZombie(zombie, owner.knockback, dx, dy);
+          defender.hitCooldown = DEFENDER_HIT_COOLDOWN;
+          damageZombie(zombie, owner.damage * DEFENDER_DAMAGE_MULTIPLIER, owner, { source: defender });
+          if (!zombie.dead) knockBackZombieFrom(zombie, owner.knockback * DEFENDER_KNOCKBACK_MULTIPLIER, owner);
           triggerChainReaction(zombie, owner);
         }
         defender.contacts = contacts;
@@ -4365,12 +4453,12 @@
     }
 
     function zombieSpawnRate() {
-      const { startingSpawnRate, enemyScale } = DIFFICULTIES[difficulty];
+      const { startingSpawnRate, spawnScale, enemyScale } = DIFFICULTIES[difficulty];
       const spawnScore = enemyScalingScore() / enemyScale;
-      const earlyLimit = NORMAL_EARLY_ZOMBIE_SPAWN_LIMIT * enemyScale;
+      const earlyLimit = NORMAL_EARLY_ZOMBIE_SPAWN_LIMIT * spawnScale;
       const baseRate = startingSpawnRate + (earlyLimit - startingSpawnRate) * spawnScore / (1000 + spawnScore);
       const surge = clamp((killCount - ZOMBIE_SPAWN_SURGE_SCORE) / (LATE_GAME_SCORE - ZOMBIE_SPAWN_SURGE_SCORE), 0, 1);
-      const rate = baseRate + (NORMAL_ZOMBIE_SPAWN_LIMIT * enemyScale - baseRate) * surge;
+      const rate = baseRate + (NORMAL_ZOMBIE_SPAWN_LIMIT * spawnScale - baseRate) * surge;
       return rate * (partner ? COOP_SPAWN_RATE_SCALE : 1);
     }
 
@@ -4531,7 +4619,8 @@
         const target = nearestCombatTarget(zombie, opponents);
         zombie.update(dt, target, opponents);
         if (isHostileZombie(zombie) && (hasBarrier || zombie.barrierHitTimers)) updateBarrierHits(zombie, barriers, dt);
-        if (!target || target.dead || zombie.dead || zombie.stunTimer > 0 || zombie.type === "boss") continue;
+        if (!target || target.dead || zombie.dead || zombie.stunTimer > 0 || zombie.type === "boss" ||
+            !isCombatOpponent(zombie, target)) continue;
 
         const touchingTarget = Math.hypot(zombie.x - target.x, zombie.y - target.y) < zombie.radius + target.radius;
         if (touchingTarget && zombie.attackTimer <= 0) zombie.attack(target);
@@ -4610,27 +4699,53 @@
       }
     }
 
+    function drawHudBar(x, y, width, height, fraction, counter, color, trackColor) {
+      const inset = 6;
+      const barWidth = width - inset * 2;
+      const barHeight = height - inset * 2;
+      drawInterfacePanel(x, y, width, height, { top: "#2d2225", bottom: "#130e10", border: "#b49191" });
+      ctx.save();
+      ctx.fillStyle = trackColor;
+      ctx.fillRect(x + inset, y + inset, barWidth, barHeight);
+      const fill = ctx.createLinearGradient(0, y + inset, 0, y + height - inset);
+      fill.addColorStop(0, color);
+      fill.addColorStop(1, `${color}a0`);
+      ctx.fillStyle = fill;
+      ctx.fillRect(x + inset, y + inset, barWidth * clamp(fraction, 0, 1), barHeight);
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.font = "bold 23px Arial";
+      ctx.fillStyle = "#fff4e8";
+      ctx.strokeStyle = "#1b1115";
+      ctx.lineWidth = 3;
+      ctx.strokeText(counter, x + width / 2, y + height / 2, barWidth - 10);
+      ctx.fillText(counter, x + width / 2, y + height / 2, barWidth - 10);
+      ctx.restore();
+    }
+
+    function drawPlayerHealthBar(fighter, x, y, width, height, color) {
+      const health = clamp(fighter.health, 0, fighter.maxHealth);
+      drawHudBar(x, y, width, height, health / fighter.maxHealth,
+        `${Math.ceil(health)} / ${Math.ceil(fighter.maxHealth)}`, color, "#44272c");
+    }
+
+    function drawPlayerAttackBar(fighter, x, y, width, height) {
+      const capacity = 1 + fighter.burst;
+      const recharge = fighter.attackCharges < capacity
+        ? clamp(fighter.rechargeTimer / fighter.rechargeDuration, 0, 1)
+        : 0;
+      drawHudBar(x, y, width, height, (fighter.attackCharges + recharge) / capacity,
+        `${fighter.attackCharges} / ${capacity}`, "#edac59", "#3e2e22");
+    }
+
     function drawHud() {
       if (partner) {
         drawCoopHud();
         return;
       }
-      const healthPercent = clamp(player.health / player.maxHealth, 0, 1);
-      const healthWidth = 276;
-      drawInterfacePanel(22, 20, 310, 71, { top: "#211619ed", bottom: "#120f11ed", border: "#a55058" });
-      ctx.textAlign = "left";
-      ctx.fillStyle = "#ff999e";
-      ctx.font = "bold 17px Arial";
-      ctx.fillText("NINJA HEALTH", 39, 46);
-      if (player.finalShoutReady) drawFinalShoutHeart(191, 40);
-      ctx.textAlign = "right";
-      ctx.fillStyle = UI_IVORY;
-      ctx.font = "bold 20px Arial";
-      ctx.fillText(`${formatNumber(player.health)} / ${formatNumber(player.maxHealth)}`, 315, 46, 102);
-      ctx.fillStyle = "#4d282f";
-      ctx.fillRect(39, 60, healthWidth, 11);
-      ctx.fillStyle = healthPercent > 0.35 ? "#e35361" : "#ff913f";
-      ctx.fillRect(39, 60, healthWidth * healthPercent, 11);
+      const color = player.health > player.maxHealth * 0.35 ? "#e35361" : "#ff913f";
+      drawPlayerHealthBar(player, 22, 20, 310, 46, color);
+      if (player.finalShoutReady) drawFinalShoutHeart(350, 43);
 
       const stats = [
         ["Zombies defeated", killCount],
@@ -4653,51 +4768,28 @@
 
       drawMenuButton("Ⅱ  PAUSE", hudPauseButton.x, hudPauseButton.y, hudPauseButton.width, hudPauseButton.height);
 
-      const maxCharges = 1 + player.burst;
-      const rechargePercent = player.attackCharges < maxCharges
-        ? player.rechargeTimer / player.rechargeDuration
-        : 1;
       const attackHudX = touchInput.matches ? WIDTH / 2 - 119 : 22;
-      drawInterfacePanel(attackHudX, HEIGHT - 68, 238, 45, { top: "#211619ed", bottom: "#120f11ed" });
-      ctx.textAlign = "left";
-      ctx.fillStyle = UI_IVORY;
-      ctx.font = "bold 17px Arial";
-      const attackLabel = { katana: "Slash ready", bow: "Arrow ready", saber: "Dash ready", bomb: "Bombs ready" }[player.weapon] ?? "Stars ready";
-      ctx.fillText(`${attackLabel}  ${player.attackCharges}/${maxCharges}`, attackHudX + 14, HEIGHT - 42);
-      ctx.fillStyle = "#4d282f";
-      ctx.fillRect(attackHudX + 14, HEIGHT - 34, 210, 4);
-      ctx.fillStyle = "#e35361";
-      ctx.fillRect(attackHudX + 14, HEIGHT - 34, 210 * clamp(rechargePercent, 0, 1), 4);
+      drawPlayerAttackBar(player, attackHudX, HEIGHT - 68, 238, 45);
     }
 
     function drawCoopHud() {
-      ctx.textAlign = "left";
       for (const [index, fighter] of [player, partner].entries()) {
         const color = index === 0 ? "#da4e57" : "#47b9d1";
         const x = index === 0 ? 22 : WIDTH - 331;
         const y = 20;
-        const downed = fighter.health <= 0;
-        drawInterfacePanel(x, y, 309, 62, {
-          top: "#211619ed", bottom: "#120f11ed", border: `${color}a0`
-        });
-        ctx.fillStyle = color;
-        ctx.font = "bold 18px Arial";
-        ctx.fillText(`PLAYER ${index + 1}`, x + 12, y + 23);
-        if (!downed) {
-          ctx.fillStyle = "#dbd0c0";
-          ctx.font = "14px Arial";
-          const attackLabel = { katana: "slash", bow: "arrow", saber: "dash", bomb: "bomb" }[fighter.weapon] ?? "stars";
-          ctx.fillText(`${fighter.attackCharges}/${1 + fighter.burst} ${attackLabel}`, x + 125, y + 23);
-        }
-        ctx.textAlign = "right";
-        ctx.fillStyle = "#f4f0dc";
-        ctx.font = "bold 18px Arial";
-        ctx.fillText(downed ? "DOWN" : `${formatNumber(fighter.health)} / ${formatNumber(fighter.maxHealth)}`, x + 297, y + 23, 106);
+        drawPlayerHealthBar(fighter, x, y, 309, 43, color);
         ctx.textAlign = "left";
-        ctx.fillStyle = "#46342d";
-        ctx.fillRect(x + 12, y + 35, 285, 12);
         ctx.fillStyle = color;
-        ctx.fillRect(x + 12, y + 35, 285 * clamp(fighter.health / fighter.maxHealth, 0, 1), 12);
+        ctx.font = "bold 18px Arial";
+        ctx.fillText(`PLAYER ${index + 1}`, x + 6, y + 63);
+        if (fighter.health > 0) {
+          drawPlayerAttackBar(fighter, x, y + 71, 309, 38);
+        } else {
+          ctx.textAlign = "right";
+          ctx.fillStyle = "#dbd0c0";
+          ctx.font = "bold 15px Arial";
+          ctx.fillText("DOWN", x + 303, y + 63);
+        }
       }
 
       drawInterfacePanel(WIDTH / 2 - 200, 20, 400, 62, { top: "#211619ed", bottom: "#120f11ed" });
@@ -5364,12 +5456,17 @@
       ctx.fill();
       ctx.fillRect(-4, -22, 8, 19);
 
-      const requirement = !entry ? "Coming soon." : entry.unlockDrop ? "Unlock from a Weapon Drop"
+      const requirement = !entry ? "Coming soon." : entry.unlockDrop ? "Unlocked from battles"
         : `Score ${entry.unlockScore.toLocaleString()} on Normal with any weapon.`;
       ctx.textAlign = "center";
       ctx.fillStyle = "#d8d9dc";
       ctx.font = "27px Arial";
       wrapText(requirement, 0, 85, 440, 34);
+      if (entry?.unlockDrop) {
+        ctx.fillStyle = UI_MUTED;
+        ctx.font = "20px Arial";
+        ctx.fillText("Find a gray weapon chest.", 0, 119);
+      }
     }
 
     function drawWeaponCard(weapon, position) {
@@ -5666,14 +5763,15 @@
 
     function pauseStats(fighter) {
       const stats = [
-        ["Damage", formatNumber(fighter.damage)],
+        ["Damage", formatNumber(fighter.weapon === "shield" ? fighter.damage * shieldDamageMultiplier(fighter.biggerShield) : fighter.damage)],
         ["Critical hit", `${formatNumber(fighter.criticalHit * 100)}%`, "criticalHit"],
         ["Knockback range", formatNumber(fighter.knockback)],
         ["Armor", formatNumber(fighter.armor), "armor"],
         ["Guardian reduction", `${formatNumber(fighter.guardianStrike * 100)}%`, "guardianStrike"],
         ["Attack cooldown", `${fighter.attackCooldown.toFixed(3)}s`, "attackSpeed"],
-        [fighter.weapon === "bomb" ? "Throwing speed" : "Projectile speed",
-          formatNumber(fighter.weapon === "bomb" ? fighter.projectileSpeed * bombThrowSpeedMultiplier(fighter.biggerBombs) : fighter.projectileSpeed), "projectileSpeed"],
+        [{ bomb: "Throwing speed", shield: "Bash speed" }[fighter.weapon] ?? "Projectile speed",
+          formatNumber(fighter.projectileSpeed * ({ bomb: bombThrowSpeedMultiplier(fighter.biggerBombs),
+            shield: shieldBashSpeedMultiplier(fighter.biggerShield) }[fighter.weapon] ?? 1)), "projectileSpeed"],
         ["Movement speed", formatNumber(fighter.speed)],
         ["Max health", formatNumber(fighter.maxHealth)],
         ["Health regeneration", `${formatNumber(fighter.healthRegeneration)}/s`],
@@ -6439,6 +6537,7 @@
       drawBarriers();
       drawKatanaSwings();
       drawSaberEffects();
+      drawShieldAttacks();
       drawWeaponHitEffects();
       if (settings.particles) {
         for (const particle of effectParticles) particle.draw();
@@ -7093,6 +7192,7 @@
       gamepadInput.move = left === centeredStick ? dpad : left;
       gamepadInput.aim = right === centeredStick ? null : right;
       gamepadInput.fire = buttons[bindings.fire];
+      if (gamepadInput.aim || gamepadInput.fire) weaponMouseTarget = null;
     }
 
     window.addEventListener("keydown", event => {
@@ -7230,6 +7330,7 @@
       if (owner.weapon === "bow") return fireBowShot(position, owner, 0);
       if (owner.weapon === "saber") return startSaberDash(position, owner);
       if (owner.weapon === "bomb") return throwBomb(position, owner);
+      if (owner.weapon === "shield") return startShieldAttack(position, owner);
       owner.attackCharges = 0;
       owner.rechargeTimer = 0;
       const angle = Math.atan2(position.y - owner.y, position.x - owner.x);
@@ -7242,7 +7343,7 @@
       const echoAt = allowEcho && owner.echo > 0 && Math.random() < owner.echo ? duration + KATANA_ECHO_DELAY : null;
       katanaSwings.push({
         ownerIndex: owner === partner ? 1 : 0, angle, duration, echoAt, swirl,
-        range: owner.katanaReach, elapsed: 0, hitZombieIds: new Set()
+        range: owner.weapon === "shield" ? shieldReach(owner) : owner.katanaReach, elapsed: 0, hitZombieIds: new Set()
       });
     }
 
@@ -7277,7 +7378,10 @@
             const angle = (hitAngle - start + FULL_CIRCLE * 2) % FULL_CIRCLE;
             if (angle > sweep) continue;
             swing.hitZombieIds.add(zombie.id);
-            hitWithBlade(zombie, owner, 2, dx, dy, hitAngle, swing.swirl ? KATANA_SWIRL_DAMAGE_SCALE : 1);
+            const damageScale = swing.swirl ? KATANA_SWIRL_DAMAGE_SCALE : 1;
+            const shield = owner.weapon === "shield";
+            hitWithBlade(zombie, owner, shield ? SHIELD_BOSS_DAMAGE_MULTIPLIER : 2, dx, dy, hitAngle,
+              damageScale * (shield ? shieldDamageMultiplier(owner.biggerShield) : 1));
           }
         }
         if (swing.echoAt !== null && swing.elapsed >= swing.echoAt) {
@@ -7426,64 +7530,90 @@
       return { x: owner.x + direction.x * reach, y: owner.y + direction.y * reach };
     }
 
-    function drawAimLine(owner, aim) {
-      if (!aim) return;
-      const angle = Math.atan2(aim.y, aim.x);
+    function drawWeaponAim(owner, target, angle) {
+      if (owner.weapon === "bomb") return drawBombAim(owner, target);
+      if (owner.weapon === "shield") return drawShieldAim(owner, angle);
+      const bow = owner.weapon === "bow";
       ctx.save();
-      ctx.fillStyle = "rgba(211, 52, 65, 0.22)";
-      ctx.strokeStyle = "rgba(255, 110, 117, 0.68)";
+      ctx.fillStyle = bow ? "#9dcc782f" : "rgba(211, 52, 65, 0.22)";
+      ctx.strokeStyle = bow ? "#dbef9da6" : "rgba(255, 110, 117, 0.68)";
       ctx.lineWidth = 2;
       ctx.beginPath();
       if (owner.weapon === "katana") {
         ctx.moveTo(owner.x, owner.y);
         ctx.arc(owner.x, owner.y, owner.katanaReach, angle - KATANA_ARC / 2, angle + KATANA_ARC / 2);
       } else if (owner.weapon === "saber") {
+        const reach = Math.min(saberReach(owner), distanceToArenaEdge(owner, Math.cos(angle), Math.sin(angle), owner.radius));
         ctx.translate(owner.x, owner.y);
         ctx.rotate(angle);
-        ctx.rect(0, -SABER_HALF_WIDTH, saberReach(owner), SABER_HALF_WIDTH * 2);
-      } else if (owner.weapon === "bomb") {
-        ctx.restore();
-        drawBombAim(owner, bombDestination(owner, aim));
-        return;
+        ctx.rect(0, -SABER_HALF_WIDTH, reach, SABER_HALF_WIDTH * 2);
       } else {
-        const target = directionalAttackTarget(aim, owner);
-        const fadeX = owner.x + Math.cos(angle) * HEIGHT;
-        const fadeY = owner.y + Math.sin(angle) * HEIGHT;
-        const fillFade = ctx.createLinearGradient(owner.x, owner.y, fadeX, fadeY);
+        const direction = { x: Math.cos(angle), y: Math.sin(angle) };
+        const end = directionalAttackTarget(direction, owner);
+        const fillFade = ctx.createLinearGradient(owner.x, owner.y, end.x, end.y);
         fillFade.addColorStop(0, ctx.fillStyle);
-        fillFade.addColorStop(1, "rgba(211, 52, 65, 0)");
-        const outlineFade = ctx.createLinearGradient(owner.x, owner.y, fadeX, fadeY);
+        fillFade.addColorStop(0.52, bow ? "#9dcc7800" : "#d3344100");
+        const outlineFade = ctx.createLinearGradient(owner.x, owner.y, end.x, end.y);
         outlineFade.addColorStop(0, ctx.strokeStyle);
-        outlineFade.addColorStop(1, "rgba(255, 110, 117, 0)");
+        outlineFade.addColorStop(0.52, bow ? "#dbef9d00" : "#ff6e7500");
         ctx.fillStyle = fillFade;
         ctx.strokeStyle = outlineFade;
 
-        const offsetX = -Math.sin(angle) * SHURIKEN_TIP_RADIUS;
-        const offsetY = Math.cos(angle) * SHURIKEN_TIP_RADIUS;
+        const halfWidth = bow ? 6 : SHURIKEN_TIP_RADIUS;
+        const offsetX = -direction.y * halfWidth;
+        const offsetY = direction.x * halfWidth;
         ctx.moveTo(owner.x - offsetX * 0.6, owner.y - offsetY * 0.6);
-        ctx.lineTo(target.x - offsetX, target.y - offsetY);
-        ctx.lineTo(target.x + offsetX, target.y + offsetY);
+        ctx.lineTo(end.x - offsetX, end.y - offsetY);
+        ctx.lineTo(end.x + offsetX, end.y + offsetY);
         ctx.lineTo(owner.x + offsetX * 0.6, owner.y + offsetY * 0.6);
       }
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
       ctx.restore();
+      if (bow && isInsideArena(target)) {
+        ctx.save();
+        ctx.strokeStyle = "#e0f0b5b8";
+        ctx.lineWidth = 2;
+        ctx.translate(target.x, target.y);
+        ctx.rotate(angle);
+        ctx.beginPath();
+        ctx.moveTo(-8, -8);
+        ctx.lineTo(1, 0);
+        ctx.lineTo(-8, 8);
+        ctx.moveTo(6, -6);
+        ctx.lineTo(6, 6);
+        ctx.stroke();
+        ctx.restore();
+      }
     }
 
-    function stickAimFor(owner) {
-      if (owner === partner) return coopInputs[1].aim;
-      if (coopMode === "controllers") return coopInputs[0].aim;
-      if (attackStick.pointerId !== null) return attackStick.aim;
-      return !arenaAttack.target && !partner ? gamepadInput.aim : null;
+    function attackAimTarget(owner) {
+      if (owner === partner || coopMode === "controllers") {
+        const input = coopInputs[owner === partner ? 1 : 0];
+        return input.aim || input.fire ? attackTarget(owner, input.aim) : null;
+      }
+      if (attackStick.pointerId !== null) return attackTarget(owner, attackStick.aim);
+      if (arenaAttack.target) return arenaAttack.target;
+      if (!partner && gamepadInput.index !== null && (gamepadInput.aim || gamepadInput.fire)) {
+        return attackTarget(owner, gamepadInput.aim);
+      }
+      return weaponMouseTarget;
     }
 
     function drawAttackAim() {
       if (state !== "playing") return;
       for (const fighter of [player, partner]) {
-        if (!fighter || fighter.health <= 0) continue;
-        const aim = stickAimFor(fighter);
-        if (aim) drawAimLine(fighter, aim);
+        if (!fighter || fighter.health <= 0 || fighter.shieldBashing) continue;
+        const target = attackAimTarget(fighter) ?? fighter.bowCharge?.target;
+        if (fighter.weapon === "shield") {
+          const facing = target ?? getNearestZombiePosition(fighter);
+          fighter.shieldAngle = Math.atan2(facing.y - fighter.y, facing.x - fighter.x);
+        }
+        if (!target) continue;
+        const angle = Math.atan2(target.y - fighter.y, target.x - fighter.x);
+        if (fighter.weapon === "bow") fighter.bowAngle = angle;
+        drawWeaponAim(fighter, target, angle);
       }
     }
 
@@ -7659,6 +7789,7 @@
       if (coopMode === "controllers") return;
       if (startNearbyStickInput(event)) return;
       if (arenaAttack.pointerId !== null) return;
+      weaponMouseTarget = event.pointerType === "mouse" ? point : null;
       canvas.setPointerCapture(event.pointerId);
       arenaAttack.pointerId = event.pointerId;
       arenaAttack.target = point;
@@ -7686,17 +7817,16 @@
         canvas.classList.toggle("is-hovering-control", hovering);
       }
       const dragging = arenaAttack.pointerId === event.pointerId;
-      const aimingBow = event.pointerType === "mouse" && state === "playing" &&
-        coopMode !== "controllers" && player.weapon === "bow";
-      if (!dragging && !aimingBow) return;
+      const aimingWeapon = event.pointerType === "mouse" && state === "playing" && coopMode !== "controllers";
+      if (!dragging && !aimingWeapon) return;
       const point = getMousePosition(event);
       if (dragging) arenaAttack.target = point;
-      if (aimingBow) bowMouseTarget = point;
+      if (aimingWeapon) weaponMouseTarget = point;
     });
     canvas.addEventListener("pointerleave", () => {
       menuPointer = null;
       canvas.classList.remove("is-hovering-control");
-      bowMouseTarget = null;
+      weaponMouseTarget = null;
     });
     canvas.addEventListener("pointerup", event => {
       if (player?.weapon === "bow" && arenaAttack.pointerId === event.pointerId) releaseBow(player, "arena", getMousePosition(event));
@@ -7781,7 +7911,7 @@
       for (const fighter of [player, partner]) {
         if (fighter) fighter.bowCharge = null;
       }
-      bowMouseTarget = null;
+      weaponMouseTarget = null;
       stopArenaAttack();
     }
 
@@ -7870,7 +8000,10 @@
       stick.originY = fingerOrigin ? event.clientY : stick.centerY;
       if (stick === movementStick) {
         updateStickInput(stick, event);
-      } else continueHeldAttack();
+      } else {
+        weaponMouseTarget = null;
+        continueHeldAttack();
+      }
     }
 
     function finishTouchFire(event) {
