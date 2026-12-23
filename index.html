@@ -716,6 +716,13 @@
     </header>
     <div class="patch-releases">
       <section class="patch-release">
+        <h3><span>0.11.1</span> Aiming guides</h3>
+        <ul>
+          <li>All six weapons use red aiming guides during manual controller or touch joystick aiming.</li>
+          <li>Mouse aim, direct arena touches, and auto-aim play without a reticle in solo and co-op.</li>
+        </ul>
+      </section>
+      <section class="patch-release">
         <h3><span>0.11.0</span> Shield and combat tuning</h3>
         <ul>
           <li>Added Shield, unlocked at 3,000 on Normal. Bash while moving, launch Shockwaves, and deal 4× damage to the Zombie Boss.</li>
@@ -836,7 +843,8 @@
   <script src="./weapons.js"></script>
   <script>
     // Update this single value for each release, following MAJOR.MINOR.PATCH.
-    const APP_VERSION = "0.11.0";
+    const APP_VERSION = "0.11.1";
+    const AIM_RETICLE = { fill: "#d33441", stroke: "#ff6e75" };
     const HIGH_SCORE_KEY = "ninja-head-survival-high-score";
     const SAVED_RUN_KEY = "ninja-head-survival-run";
     const COOP_SAVED_RUN_KEY = "ninja-head-survival-coop-run";
@@ -7535,8 +7543,8 @@
       if (owner.weapon === "shield") return drawShieldAim(owner, angle);
       const bow = owner.weapon === "bow";
       ctx.save();
-      ctx.fillStyle = bow ? "#9dcc782f" : "rgba(211, 52, 65, 0.22)";
-      ctx.strokeStyle = bow ? "#dbef9da6" : "rgba(255, 110, 117, 0.68)";
+      ctx.fillStyle = `${AIM_RETICLE.fill}38`;
+      ctx.strokeStyle = `${AIM_RETICLE.stroke}ad`;
       ctx.lineWidth = 2;
       ctx.beginPath();
       if (owner.weapon === "katana") {
@@ -7552,10 +7560,10 @@
         const end = directionalAttackTarget(direction, owner);
         const fillFade = ctx.createLinearGradient(owner.x, owner.y, end.x, end.y);
         fillFade.addColorStop(0, ctx.fillStyle);
-        fillFade.addColorStop(0.52, bow ? "#9dcc7800" : "#d3344100");
+        fillFade.addColorStop(0.52, `${AIM_RETICLE.fill}00`);
         const outlineFade = ctx.createLinearGradient(owner.x, owner.y, end.x, end.y);
         outlineFade.addColorStop(0, ctx.strokeStyle);
-        outlineFade.addColorStop(0.52, bow ? "#dbef9d00" : "#ff6e7500");
+        outlineFade.addColorStop(0.52, `${AIM_RETICLE.stroke}00`);
         ctx.fillStyle = fillFade;
         ctx.strokeStyle = outlineFade;
 
@@ -7571,41 +7579,33 @@
       ctx.fill();
       ctx.stroke();
       ctx.restore();
-      if (bow && isInsideArena(target)) {
-        ctx.save();
-        ctx.strokeStyle = "#e0f0b5b8";
-        ctx.lineWidth = 2;
-        ctx.translate(target.x, target.y);
-        ctx.rotate(angle);
-        ctx.beginPath();
-        ctx.moveTo(-8, -8);
-        ctx.lineTo(1, 0);
-        ctx.lineTo(-8, 8);
-        ctx.moveTo(6, -6);
-        ctx.lineTo(6, 6);
-        ctx.stroke();
-        ctx.restore();
-      }
     }
 
-    function attackAimTarget(owner) {
+    function resolveWeaponAim(owner) {
+      let controller = null;
       if (owner === partner || coopMode === "controllers") {
-        const input = coopInputs[owner === partner ? 1 : 0];
-        return input.aim || input.fire ? attackTarget(owner, input.aim) : null;
+        controller = coopInputs[owner === partner ? 1 : 0];
+      } else {
+        if (attackStick.pointerId !== null) {
+          const aim = settings.attackJoystick ? attackStick.aim : null;
+          return { target: attackTarget(owner, aim), showReticle: Boolean(aim) };
+        }
+        if (arenaAttack.target) return { target: arenaAttack.target, showReticle: false };
+        if (!partner && gamepadInput.index !== null) controller = gamepadInput;
       }
-      if (attackStick.pointerId !== null) return attackTarget(owner, attackStick.aim);
-      if (arenaAttack.target) return arenaAttack.target;
-      if (!partner && gamepadInput.index !== null && (gamepadInput.aim || gamepadInput.fire)) {
-        return attackTarget(owner, gamepadInput.aim);
+      if (controller?.aim || controller?.fire) {
+        return { target: attackTarget(owner, controller.aim), showReticle: Boolean(controller.aim) };
       }
-      return weaponMouseTarget;
+      const pointerTarget = owner === player && coopMode !== "controllers" ? weaponMouseTarget : null;
+      return { target: pointerTarget, showReticle: false };
     }
 
     function drawAttackAim() {
       if (state !== "playing") return;
       for (const fighter of [player, partner]) {
         if (!fighter || fighter.health <= 0 || fighter.shieldBashing) continue;
-        const target = attackAimTarget(fighter) ?? fighter.bowCharge?.target;
+        const aim = resolveWeaponAim(fighter);
+        const target = aim.target ?? fighter.bowCharge?.target;
         if (fighter.weapon === "shield") {
           const facing = target ?? getNearestZombiePosition(fighter);
           fighter.shieldAngle = Math.atan2(facing.y - fighter.y, facing.x - fighter.x);
@@ -7613,7 +7613,8 @@
         if (!target) continue;
         const angle = Math.atan2(target.y - fighter.y, target.x - fighter.x);
         if (fighter.weapon === "bow") fighter.bowAngle = angle;
-        drawWeaponAim(fighter, target, angle);
+        // All weapon guides share the same stick-only visibility rule.
+        if (aim.showReticle) drawWeaponAim(fighter, target, angle);
       }
     }
 

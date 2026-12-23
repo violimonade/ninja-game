@@ -25,7 +25,7 @@ Shurican is available from the start. Score **150 on Normal** to unlock Katana, 
 - **Touchscreen:** Drag **MOVE** farther from its center to move faster. Tap **FIRE** to auto-aim, or drag and hold it to aim and shoot automatically. The Bow fires at full charge while you aim with **FIRE**. You can also hold in the arena to fire toward that point.
 - **Controller** — Move with the **left stick** or **D-pad**. Aim with the **right stick** and hold **RT / R2** to shoot. A centered aim stick targets the nearest zombie when you fire. Use **Start / Options** to pause or resume. Navigate menus with the **D-pad** or **left stick**, confirm with **A / Cross**, go back with **B / Circle**, and reroll upgrades with **X / Square**. Press a button after connecting so your browser detects the controller.
 
-The aim indicator follows your mouse, arena touch, or aim stick. It shows a landing circle for Bomb, a directional guide for Bow, and the forward bash area for Shield. While you hold auto-aim, it follows the nearest zombie.
+A red aiming guide appears while you deflect the controller’s **right stick** or drag the touch **FIRE** joystick. Each weapon previews its own attack area, such as the Bomb’s landing circle or the Shield’s bash path. The mouse cursor and direct arena touches aim at a point in the arena. Auto-aim targets the nearest enemy with no guide.
 
 In **Settings → Controller Layout**, select an action and press the button you want to use. If the button already has an action, the two bindings swap. Choose **Save** to apply the layout or **Reset** then **Save** to restore the defaults.
 
@@ -93,6 +93,7 @@ After the first load, the game files are cached for offline play. Installing it 
 
 This is a static project. The game and styles are in `index.html`, weapon mechanics and effects are in `weapons.js`, and the Firebase client is in `accounts.js`. GitHub Actions deploys the repository to GitHub Pages when changes are pushed to `main`.
 
+- When adding a weapon, route its aiming guide through `drawWeaponAim()` and use the shared red `AIM_RETICLE` colors. `drawAttackAim()` shows guides only during manual stick aiming. Keep weapon facing and firing separate from guide visibility so cursor aim, direct touch, and centered-stick auto-aim work in both solo and co-op.
 - Set `APP_VERSION` near the top of the script in `index.html` for each release. It follows **MAJOR.MINOR.PATCH** (for example, `1.0.0` to `1.0.1` for a fix, `1.1.0` for a compatible feature, or `2.0.0` for a breaking change). The version is displayed on the start screen.
 - When changing `APP_VERSION`, add a patch note at the top of the dialog in `index.html` covering the changes since the previous version bump. The Pages workflow fills any missing release entries from commit messages. After committing a version bump, run `node scripts/update-patch-notes.mjs` to generate those entries locally.
 - `manifest.webmanifest` and `icon.svg` provide the installable app details and home screen artwork.

@@ -858,8 +858,8 @@ function drawBombAim(owner, target) {
   const angle = Math.atan2(y - owner.y, x - owner.x);
   const height = bombArcHeight(Math.hypot(x - owner.x, y - owner.y), owner.jump);
   ctx.save();
-  ctx.fillStyle = "#fca84a26";
-  ctx.strokeStyle = "#ffc071b0";
+  ctx.fillStyle = `${AIM_RETICLE.fill}38`;
+  ctx.strokeStyle = `${AIM_RETICLE.stroke}ad`;
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.arc(x, y, bombRadius(owner), 0, FULL_CIRCLE);
@@ -1247,11 +1247,11 @@ function drawShieldAim(owner, angle) {
   ctx.translate(owner.x, owner.y);
   ctx.rotate(angle);
   const tint = ctx.createLinearGradient(start, 0, length, 0);
-  tint.addColorStop(0, "#75bdfa06");
-  tint.addColorStop(1, "#8ad8fa2f");
+  tint.addColorStop(0, `${AIM_RETICLE.fill}06`);
+  tint.addColorStop(1, `${AIM_RETICLE.fill}38`);
   ctx.fillStyle = tint;
   ctx.fillRect(start, -width, length - start, width * 2);
-  ctx.strokeStyle = "#a4def160";
+  ctx.strokeStyle = `${AIM_RETICLE.stroke}60`;
   ctx.lineWidth = 1.7;
   ctx.beginPath();
   for (const side of [-1, 1]) {
@@ -1259,7 +1259,7 @@ function drawShieldAim(owner, angle) {
     ctx.lineTo(length, side * width);
   }
   ctx.stroke();
-  ctx.strokeStyle = "#daf8ffe0";
+  ctx.strokeStyle = `${AIM_RETICLE.stroke}e0`;
   ctx.lineWidth = 2.6;
   ctx.beginPath();
   for (const side of [-1, 1]) {
