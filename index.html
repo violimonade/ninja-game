@@ -716,6 +716,13 @@
     </header>
     <div class="patch-releases">
       <section class="patch-release">
+        <h3><span>0.11.2</span> Final Shout health bar</h3>
+        <ul>
+          <li>Final Shout now shows a larger heart on the upper edge of each ready player's health bar.</li>
+          <li>The red and ivory border pulses more intensely at low health. Reduce Motion keeps the border still.</li>
+        </ul>
+      </section>
+      <section class="patch-release">
         <h3><span>0.11.1</span> Aiming guides</h3>
         <ul>
           <li>All six weapons use red aiming guides during manual controller or touch joystick aiming.</li>
@@ -843,7 +850,7 @@
   <script src="./weapons.js"></script>
   <script>
     // Update this single value for each release, following MAJOR.MINOR.PATCH.
-    const APP_VERSION = "0.11.1";
+    const APP_VERSION = "0.11.2";
     const AIM_RETICLE = { fill: "#d33441", stroke: "#ff6e75" };
     const HIGH_SCORE_KEY = "ninja-head-survival-high-score";
     const SAVED_RUN_KEY = "ninja-head-survival-run";
@@ -4733,8 +4740,10 @@
 
     function drawPlayerHealthBar(fighter, x, y, width, height, color) {
       const health = clamp(fighter.health, 0, fighter.maxHealth);
-      drawHudBar(x, y, width, height, health / fighter.maxHealth,
+      const fraction = health / fighter.maxHealth;
+      drawHudBar(x, y, width, height, fraction,
         `${Math.ceil(health)} / ${Math.ceil(fighter.maxHealth)}`, color, "#44272c");
+      if (fighter.finalShoutReady && health > 0) drawFinalShoutFrame(x, y, width, height, fraction);
     }
 
     function drawPlayerAttackBar(fighter, x, y, width, height) {
@@ -4753,7 +4762,6 @@
       }
       const color = player.health > player.maxHealth * 0.35 ? "#e35361" : "#ff913f";
       drawPlayerHealthBar(player, 22, 20, 310, 46, color);
-      if (player.finalShoutReady) drawFinalShoutHeart(350, 43);
 
       const stats = [
         ["Zombies defeated", killCount],
@@ -4857,9 +4865,76 @@
       }
     }
 
-    function drawFinalShoutHeart(x, y) {
+    function traceFinalShoutBorder(x, y, width, height, phase, amplitude) {
+      const corner = 7;
+      const right = x + width;
+      const bottom = y + height;
+      const horizontal = width - corner * 2;
+      const vertical = height - corner * 2;
+      const edges = [
+        { x: x + corner, y, dx: 1, dy: 0, length: horizontal },
+        { x: right, y: y + corner, dx: 0, dy: 1, length: vertical },
+        { x: right - corner, y: bottom, dx: -1, dy: 0, length: horizontal },
+        { x, y: bottom - corner, dx: 0, dy: -1, length: vertical }
+      ];
+      let perimeter = 0;
+      ctx.beginPath();
+      ctx.moveTo(edges[0].x, edges[0].y);
+      for (const [index, edge] of edges.entries()) {
+        const segments = Math.ceil(edge.length / 9);
+        for (let step = 1; step <= segments; step++) {
+          const distance = edge.length * step / segments;
+          const taper = Math.min(1, distance / 15, (edge.length - distance) / 15);
+          const wave = amplitude * taper * Math.sin((perimeter + distance) * 0.07 - phase);
+          ctx.lineTo(edge.x + edge.dx * distance + edge.dy * wave,
+            edge.y + edge.dy * distance - edge.dx * wave);
+        }
+        const next = edges[(index + 1) % edges.length];
+        ctx.quadraticCurveTo(edge.x + edge.dx * (edge.length + corner),
+          edge.y + edge.dy * (edge.length + corner), next.x, next.y);
+        perimeter += edge.length + corner;
+      }
+      ctx.closePath();
+    }
+
+    function drawFinalShoutFrame(x, y, width, height, fraction) {
+      const urgency = clamp((1 - fraction) / (1 - FINAL_SHOUT_HEALTH_THRESHOLD), 0, 1) ** 1.6;
+      const animate = !reducedMotion.matches;
+      const phase = animate ? lastTime * 0.004 : 0;
+      const pulse = animate ? 0.5 + 0.5 * Math.sin(phase * 0.9) : 0.5;
+      const amplitude = animate ? 0.7 + urgency * (1.7 + pulse) : 0;
+
+      ctx.save();
+      ctx.globalAlpha *= 0.76 + urgency * 0.24;
+      ctx.lineWidth = 3.8 + urgency * (2.5 + pulse);
+      ctx.strokeStyle = "#701527";
+      ctx.shadowColor = "#b32b47";
+      ctx.shadowBlur = 3 + urgency * (5 + pulse * 8);
+      traceFinalShoutBorder(x + 2, y + 2, width - 4, height - 4, phase, amplitude);
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+
+      const highlight = 0.5 + Math.sin(phase * 0.67) * 0.29;
+      const sheen = ctx.createLinearGradient(x, y, x + width, y + height);
+      sheen.addColorStop(0, "#891f35");
+      sheen.addColorStop(highlight - 0.15, "#b94558");
+      sheen.addColorStop(highlight, `rgba(255, 242, 232, ${0.65 + urgency * 0.27})`);
+      sheen.addColorStop(highlight + 0.15, "#c14b5d");
+      sheen.addColorStop(1, "#891f35");
+      ctx.strokeStyle = sheen;
+      ctx.lineWidth = 1.25 + urgency * (0.45 + pulse * 0.8);
+      traceFinalShoutBorder(x + 3, y + 3, width - 6, height - 6, phase + 1.1, amplitude * 0.72);
+      ctx.stroke();
+      ctx.restore();
+
+      drawFinalShoutHeart(x + width / 2, y - 1, urgency, pulse);
+    }
+
+    function drawFinalShoutHeart(x, y, urgency, pulse) {
       ctx.save();
       ctx.translate(x, y);
+      const scale = 1.4 + urgency * pulse * 0.12;
+      ctx.scale(scale, scale);
       ctx.beginPath();
       ctx.moveTo(0, 9);
       ctx.bezierCurveTo(-3, 5, -10, 2, -10, -3);
@@ -4867,10 +4942,20 @@
       ctx.bezierCurveTo(3, -11, 10, -9, 10, -3);
       ctx.bezierCurveTo(10, 2, 3, 5, 0, 9);
       ctx.closePath();
-      ctx.fillStyle = "#ed2b40";
-      ctx.strokeStyle = "#090607";
-      ctx.lineWidth = 3;
+      const enamel = ctx.createLinearGradient(-5, -9, 3, 9);
+      enamel.addColorStop(0, "#ffe8dc");
+      enamel.addColorStop(0.35, "#e65a6d");
+      enamel.addColorStop(1, "#83162f");
+      ctx.fillStyle = enamel;
+      ctx.strokeStyle = "#5b1427";
+      ctx.shadowColor = "#a62645";
+      ctx.shadowBlur = 3 + urgency * (3 + pulse * 5);
+      ctx.lineWidth = 2.4;
       ctx.fill();
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = `rgba(255, 207, 204, ${0.45 + urgency * pulse * 0.42})`;
+      ctx.lineWidth = 0.65;
       ctx.stroke();
       ctx.restore();
     }
