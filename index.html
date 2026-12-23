@@ -716,6 +716,12 @@
     </header>
     <div class="patch-releases">
       <section class="patch-release">
+        <h3><span>0.10.3</span> Weapon chest drop rates</h3>
+        <ul>
+          <li>Gray weapon chests are 10 times as likely to drop on every difficulty.</li>
+        </ul>
+      </section>
+      <section class="patch-release">
         <h3><span>0.10.2</span> Lightning and Radiance</h3>
         <ul>
           <li>Charming and the new Mythic Thundering upgrade are available to every weapon.</li>
@@ -819,7 +825,7 @@
   <script src="./weapons.js"></script>
   <script>
     // Update this single value for each release, following MAJOR.MINOR.PATCH.
-    const APP_VERSION = "0.10.2";
+    const APP_VERSION = "0.10.3";
     const HIGH_SCORE_KEY = "ninja-head-survival-high-score";
     const SAVED_RUN_KEY = "ninja-head-survival-run";
     const COOP_SAVED_RUN_KEY = "ninja-head-survival-coop-run";
@@ -828,7 +834,7 @@
     const RUN_SAVE_VERSION = 3;
     const SETTINGS_KEY = "ninja-head-survival-settings";
     const CHEST_DROP_CHANCE = 0.01;
-    const WEAPON_DROP_CHANCES = { easy: 0.000001, normal: 0.00001, hard: 0.00005 };
+    const WEAPON_DROP_CHANCES = { easy: 0.00001, normal: 0.0001, hard: 0.0005 };
     const COOP_CHEST_DROP_SCALE = 0.35;
     const FLESH_DROP_CHANCE = 0.05;
     const SCORE_UPGRADE_MILESTONES = [

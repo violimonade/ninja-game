@@ -44,7 +44,7 @@ Regular zombies start with up to a 1% chest drop chance and a 5% chance to drop 
 
 In co-op, both players get a score upgrade at 10 team kills. After that, score upgrades are spaced about 25% farther apart. Regular chest drops start at up to 0.35% per kill and become rarer as co-op spawns speed up.
 
-Each hostile kill has a **0.0001%** chance to drop a gray weapon chest on Easy, **0.001%** on Normal, and **0.005%** on Hard. Picking one up pauses the run and spins a carousel of the drop weapons you still have to unlock. The chosen weapon is available when you next select a loadout.
+Each hostile kill has a **0.001%** chance to drop a gray weapon chest on Easy, **0.01%** on Normal, and **0.05%** on Hard. Picking one up pauses the run and spins a carousel of the drop weapons you still have to unlock. The chosen weapon is available when you next select a loadout.
 
 Upgrades have three rarities: **Common**, **Rare**, and red **Mythic** cards. Common upgrades appear most often, while Mythic upgrades are the least likely. More Projectiles and Ricochet are Mythic. Upgrades can improve damage, attack speed, projectile speed, movement speed, maximum health, health regeneration, life steal, pierce, stored burst charges, simultaneous projectiles, or ricochets. Ricochets are resolved before a projectile uses its remaining pierces.
 
