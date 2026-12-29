@@ -22,9 +22,11 @@ const BOMB_CLUSTER_TRAVEL_SCALE = 0.8;
 const BOMB_JUMP_MIN_ARC_HEIGHT = 28;
 const BOMB_MAX_BOUNCE_HEIGHT = 42;
 const BOMB_BOUNCE_HEIGHT_SCALE = 0.7;
+const BOMB_BOUNCE_MIN_DURATION = 0.48;
 const BOW_QUICK_DRAW_LIMIT = 0.75;
 const BOW_FULL_DRAW_TIME = 2.25;
 const BOW_SUPERCHARGE_TIME = 3;
+const BIGGER_ARROW_WIDTH_PER_PICK = 0.25;
 const PROJECTILE_PATH = Symbol("projectilePath");
 const BIGGER_BOMBS_DAMAGE_PER_PICK = 0.05;
 const BARRIER_BASE_RADIUS = 88;
@@ -41,7 +43,7 @@ const THUNDERING_CHANCE_PER_PICK = 0.05;
 const THUNDERING_BASE_RICOCHETS = 3;
 const RADIANCE_HEAL_FRACTION = 0.1;
 const MAX_WEAPON_HIT_EFFECTS = 42;
-const WEAPON_UPGRADE_STATS = new Set(["rampage", "multishot", "supercharge", "split", "marking", "xFactor",
+const WEAPON_UPGRADE_STATS = new Set(["rampage", "multishot", "supercharge", "split", "biggerArrows", "marking", "xFactor",
   "jump", "explosionRange", "biggerBombs", "fragments", "barrier", "thundering", "biggerShield"]);
 let bombs = [];
 let saberEffects = [];
@@ -57,12 +59,13 @@ function weaponUpgradeDescription(id, amount, owner) {
     case "multishot": return `+${amount * 2} arrows per side at mid charge, +${amount * 4} at full charge.`;
     case "supercharge": return `Hold for ${BOW_SUPERCHARGE_TIME}s for ${formatNumber(total)}× damage and double full-draw pierce.`;
     case "split": return `Hit an enemy to launch ${total} arrows in a cone at half the shot's damage.`;
+    case "biggerArrows": return `+${formatNumber(amount * BIGGER_ARROW_WIDTH_PER_PICK * 100)}% of base arrow width for hits and aiming.`;
     case "charming": return `${formatNumber(total * 100)}% on kill to revive a zombie as an ally at full health. Bosses are immune.`;
     case "thundering": return `${formatNumber(thunderingChance(total) * 100)}% on hit. Lightning deals 1× damage and jumps to ${thunderingRicochets(total)} more enemies.`;
     case "radiance": return `${formatNumber(total * 100)}% on hit to release a golden wave and heal yourself for ${RADIANCE_HEAL_FRACTION * 100}% max HP.`;
     case "marking": return `Dash through foes to make them take ${formatNumber(total)}× damage from all sources for 4s.`;
     case "xFactor": return total === amount ? "Dash hits create an X slash that deals your damage." : `+${amount * 16} px to each X slash.`;
-    case "jump": return `+${amount} ground ${amount === 1 ? "bounce" : "bounces"} before detonation. Each bounce is lower.`;
+    case "jump": return `+${amount} slow ground ${amount === 1 ? "bounce" : "bounces"}. Bombs explode on every landing.`;
     case "explosionRange": return `+${amount * BOMB_RANGE_UNIT} px explosion radius.`;
     case "biggerBombs": {
       const damage = amount * BIGGER_BOMBS_DAMAGE_PER_PICK * 100;
@@ -101,6 +104,15 @@ function bowChargeLimit(owner) {
   return owner.supercharge > 0 ? BOW_SUPERCHARGE_TIME : BOW_FULL_DRAW_TIME;
 }
 
+function bowArrowWidthScale(owner) {
+  return 1 + owner.biggerArrows * BIGGER_ARROW_WIDTH_PER_PICK;
+}
+
+function bowArrowSize(owner, baseRadius = 5) {
+  const widthScale = bowArrowWidthScale(owner);
+  return { radius: baseRadius * widthScale, widthScale };
+}
+
 function holdBow(owner, target, dt, source) {
   if (owner.health <= 0 || owner.attackCharges <= 0) return;
   if (owner.bowCharge?.source !== source) owner.bowCharge = { source, seconds: 0, target };
@@ -122,10 +134,9 @@ function fireBowShot(target, owner, seconds) {
   owner.rechargeTimer = 0;
   owner.bowAngle = Math.atan2(target.y - owner.y, target.x - owner.x);
   const shot = bowShotStats(owner, seconds);
+  const arrowSize = bowArrowSize(owner);
   const addArrow = (angle, lane) => {
-    const arrow = new ThrowingStar(owner.x, owner.y, target.x, target.y, angle, lane, 0, owner);
-    arrow.kind = "arrow";
-    arrow.radius = 5;
+    const arrow = new ThrowingStar(owner.x, owner.y, target.x, target.y, angle, lane, 0, owner, arrowSize);
     arrow.speed *= shot.speed;
     arrow.vx *= shot.speed;
     arrow.vy *= shot.speed;
@@ -145,9 +156,7 @@ function splitBowArrow(zombie, parent, contact, owner) {
   const direction = Math.atan2(contact.vy, contact.vx);
   for (let i = 0; i < owner.split; i++) {
     const angle = direction + 0.2 * (2 * i - (owner.split - 1)) / Math.max(1, owner.split - 1);
-    const arrow = new ThrowingStar(zombie.x, zombie.y, zombie.x + 1, zombie.y, angle, 0, 0, owner);
-    arrow.kind = "arrow";
-    arrow.radius = parent.radius;
+    const arrow = new ThrowingStar(zombie.x, zombie.y, zombie.x + 1, zombie.y, angle, 0, 0, owner, parent);
     arrow.speed = parent.speed;
     arrow.vx = Math.cos(angle) * arrow.speed;
     arrow.vy = Math.sin(angle) * arrow.speed;
@@ -558,7 +567,7 @@ class BombProjectile {
     const distance = Math.hypot(this.targetX - this.x, this.targetY - this.y);
     this.elapsed = 0;
     const speed = owner.projectileSpeed * bombThrowSpeedMultiplier(this.biggerBombs ?? 0);
-    this.duration = Math.max(bounce ? 0.14 : 0.055, distance / speed);
+    this.duration = Math.max(bounce ? BOMB_BOUNCE_MIN_DURATION : 0.055, distance / speed);
     this.height = bounce
       ? Math.min(BOMB_MAX_BOUNCE_HEIGHT, (this.height || BOMB_JUMP_MIN_ARC_HEIGHT) * BOMB_BOUNCE_HEIGHT_SCALE)
       : bombArcHeight(distance, this.bounces);
@@ -577,6 +586,8 @@ class BombProjectile {
     this.x = this.startX + (this.targetX - this.startX) * progress;
     this.y = this.startY + (this.targetY - this.startY) * progress;
     if (progress < 1) return true;
+    explode(this, this.radius, this.damage, { owner, bomb: this.kind });
+    if (this.kind === "main" && owner.fragments > 0) releaseBombFragments(this, owner);
     if (this.bounces > 0) {
       this.bounces--;
       if (this.kind === "main" && owner.splitting > 0) {
@@ -589,8 +600,6 @@ class BombProjectile {
       this.startHop(offsetTarget(this, this.angle, length), owner, true);
       return true;
     }
-    explode(this, this.radius, this.damage, { owner, bomb: this.kind });
-    if (this.kind === "main" && owner.fragments > 0) releaseBombFragments(this, owner);
     return false;
   }
 }
@@ -688,6 +697,7 @@ function weaponPauseStats(fighter) {
       ["Rampage duration", `${fighter.rampage}s`, "rampage"]
     ];
     case "bow": return [
+      ["Arrow width", percent(bowArrowWidthScale(fighter)), "biggerArrows"],
       ["Multishot per side", fighter.multishot * 4, "multishot"],
       ["Supercharge damage", fighter.supercharge ? `${formatNumber(fighter.supercharge)}×` : "Locked", "supercharge"],
       ["Split arrows", fighter.split, "split"]
@@ -791,6 +801,7 @@ function drawWeaponProjectile(projectile) {
   ctx.fillStyle = projectile.kind === "arrow" ? "#e5dcad" : "#ffd88c";
   ctx.beginPath();
   if (projectile.kind === "arrow") {
+    ctx.scale(1, projectile.widthScale ?? 1);
     ctx.fillRect(-18, -1.5, 23, 3);
     ctx.moveTo(9, 0);
     ctx.lineTo(0, -4);
@@ -1538,12 +1549,14 @@ function drawSpecialFighter(fighter) {
     ? shieldAttacks.find(attack => attack.primary && attack.ownerIndex === (fighter === partner ? 1 : 0))
     : null;
   if (shieldBash && (shieldBash.head ?? shieldBash.travel) > fighter.radius && !shieldBash.retractTime) drawShieldBash(shieldBash);
+  // Keep the headband and eyes visible when aiming above the fighter.
+  const shield = fighter.weapon === "shield";
+  const raisedShield = shield && Math.sin(shieldBash?.angle ?? fighter.shieldAngle) < -0.45;
+  if (fighter.weapon === "bow") drawHeldBow(fighter);
+  if (raisedShield) drawHeldShield(fighter, shieldBash);
   fighter.draw();
-  if (fighter.weapon === "bow") {
-    drawHeldBow(fighter);
-    if (fighter.bowCharge) drawBowCharge(fighter);
-  }
-  if (fighter.weapon === "shield") drawHeldShield(fighter, shieldBash);
+  if (fighter.bowCharge) drawBowCharge(fighter);
+  if (shield && !raisedShield) drawHeldShield(fighter, shieldBash);
 }
 
 function drawHeldBow(owner) {
@@ -1563,7 +1576,7 @@ function drawHeldBow(owner) {
   ctx.strokeStyle = "#141217";
   ctx.lineWidth = 9;
   ctx.beginPath();
-  ctx.moveTo(owner.radius - 6, 9);
+  ctx.moveTo(owner.radius - 14, 9);
   ctx.quadraticCurveTo(grip - 7, 9, grip, 0);
   ctx.stroke();
   ctx.fillStyle = "#c59a72";
@@ -1594,6 +1607,8 @@ function drawHeldBow(owner) {
 
   if (charge) {
     const arrowTip = string + 36;
+    ctx.save();
+    ctx.scale(1, bowArrowWidthScale(owner));
     ctx.strokeStyle = "#f4daac";
     ctx.lineWidth = 2.2;
     ctx.beginPath();
@@ -1608,6 +1623,7 @@ function drawHeldBow(owner) {
     ctx.lineTo(arrowTip - 1, -3.9);
     ctx.lineTo(arrowTip - 1, 3.9);
     ctx.fill();
+    ctx.restore();
     ctx.fillStyle = "#c59a72";
     ctx.beginPath();
     ctx.arc(string - 2, 1, 3.7, 0, FULL_CIRCLE);
@@ -1621,7 +1637,7 @@ function drawBowCharge(owner) {
   const max = bowChargeLimit(owner);
   const { label } = bowShotStats(owner, seconds);
   const x = clamp(owner.x, 65, WIDTH - 65);
-  const y = Math.max(42, owner.y - 54);
+  const y = Math.max(42, owner.y - (partner ? 72 : 54));
   ctx.save();
   ctx.fillStyle = "#100d13dd";
   ctx.fillRect(x - 42, y, 84, 7);

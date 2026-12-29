@@ -716,6 +716,18 @@
     </header>
     <div class="patch-releases">
       <section class="patch-release">
+        <h3><span>0.11.3</span> New ninja art and combat tuning</h3>
+        <ul>
+          <li>The new ninjas track nearby enemies with their eyes and their headbands flex as they run. Zombies now move with a heavier, dragging shuffle.</li>
+          <li>The browser and home-screen icons feature the new ninja. Easy, Normal, and Hard have matching skulls with blue, orange, and crimson headbands.</li>
+          <li>Weapon thumbnails now select previews, and weapon cards show records or unlock targets for each difficulty. Co-op setup shows how many controllers are connected, and settings explain each option.</li>
+          <li>Added Bigger Arrows, a rare Bow upgrade. Each pick adds 25% of the base width to the arrows, their hitboxes, and the aiming reticle.</li>
+          <li>With Jump, bombs bounce more slowly and explode on every landing. Main bombs also release their Fragments or Clusters on each landing when those cards are equipped.</li>
+          <li>Katana, Saber, and Shield now unlock on any difficulty. Easy takes twice the Normal score and Hard takes half. Existing solo and co-op records count.</li>
+          <li>Zombie melee attacks speed up more gradually and have a lower maximum rate. Boss projectiles fly 10% slower, and the gaps between barrage shots vary a little more.</li>
+        </ul>
+      </section>
+      <section class="patch-release">
         <h3><span>0.11.2</span> Final Shout health bar</h3>
         <ul>
           <li>Final Shout now shows a larger heart on the upper edge of each ready player's health bar.</li>
@@ -850,9 +862,10 @@
   <script src="./weapons.js"></script>
   <script>
     // Update this single value for each release, following MAJOR.MINOR.PATCH.
-    const APP_VERSION = "0.11.2";
+    const APP_VERSION = "0.11.3";
     const AIM_RETICLE = { fill: "#d33441", stroke: "#ff6e75" };
     const HIGH_SCORE_KEY = "ninja-head-survival-high-score";
+    const COOP_HIGH_SCORE_KEY = "ninja-head-survival-coop-best-";
     const SAVED_RUN_KEY = "ninja-head-survival-run";
     const COOP_SAVED_RUN_KEY = "ninja-head-survival-coop-run";
     const WEAPON_UNLOCK_KEY = "ninja-head-survival-unlock:";
@@ -886,15 +899,15 @@
     const NORMAL_ZOMBIE_SPAWN_LIMIT = 64; // Late-game spawn events per second before hordes.
     const DIFFICULTIES = {
       easy: {
-        label: "Easy", accent: "#a9cb91", description: "6 starting zombies · Half scaling",
+        label: "Easy", accent: "#83d6ff", description: "6 starting zombies · Half enemy scaling",
         startingZombies: 6, startingSpawnRate: 0.75, spawnScale: 0.625, enemyScale: 0.5, lateScale: 0
       },
       normal: {
-        label: "Normal", accent: "#e4be76", description: "8 starting zombies · Standard scaling",
+        label: "Normal", accent: "#ffb25d", description: "8 starting zombies · Standard enemy scaling",
         startingZombies: 8, startingSpawnRate: 1, spawnScale: 1, enemyScale: 1, lateScale: 0
       },
       hard: {
-        label: "Hard", accent: "#ff796b", description: "Double scaling · Escalates after 1,000 kills",
+        label: "Hard", accent: "#ff5c83", description: "Double enemy scaling · Surges after 1,000 kills",
         startingZombies: 8, startingSpawnRate: 1, spawnScale: 2, enemyScale: 2, lateScale: 1
       }
     };
@@ -909,8 +922,11 @@
     };
     const WEAPON_IDS = Object.keys(WEAPONS);
     const DROP_WEAPON_IDS = WEAPON_IDS.filter(weapon => WEAPONS[weapon].unlockDrop);
-    const WEAPON_SCORE_MILESTONES = new Map(WEAPON_IDS.filter(weapon => WEAPONS[weapon].unlockScore)
-      .map(weapon => [WEAPONS[weapon].unlockScore, weapon]));
+    const SCORE_WEAPON_IDS = WEAPON_IDS.filter(weapon => WEAPONS[weapon].unlockScore);
+    const WEAPON_UNLOCK_SCORE_MULTIPLIERS = { easy: 2, normal: 1, hard: 0.5 };
+    const WEAPON_SCORE_MILESTONES = Object.fromEntries(DIFFICULTY_IDS.map(mode => [mode, new Map(
+      SCORE_WEAPON_IDS.map(weapon => [weaponUnlockThreshold(WEAPONS[weapon].unlockScore, mode), weapon])
+    )]));
     const WEAPON_CAROUSEL_CARDS = [...WEAPON_IDS, "comingSoon"];
     const SCORE_MODE_IDS = WEAPON_IDS.flatMap(weapon => DIFFICULTY_IDS.map(mode => weaponScoreMode(mode, weapon)));
     const WEAPON_SLIDE_TIME = 240;
@@ -943,6 +959,7 @@
     };
     const FULL_CIRCLE = Math.PI * 2;
     const WALK_ANIMATION = Symbol("walkAnimation");
+    const EYE_TRACKING = Symbol("eyeTracking");
     const PLAYER_BASE_ATTACK_COOLDOWN = 0.55;
     const PLAYER_MIN_ATTACK_COOLDOWN = 0.001;
     const PLAYER_BASE_PROJECTILE_SPEED = 650;
@@ -1009,6 +1026,7 @@
     const BOSS_BARRAGE_SHOTS = 9;
     const BOSS_BARRAGE_SWEEP_TIME = 0.78;
     const BOSS_BARRAGE_SPREAD = 1.6;
+    const BOSS_BARRAGE_ANGLE_JITTER = 0.1;
     const BOSS_SUMMON_DELAY = 5;
     const BOSS_SUMMON_COOLDOWN = 20;
     const DEFENDER_BATON_SWING_TIME = 0.32;
@@ -1021,6 +1039,7 @@
     const SPITTER_SHOT_INTERVAL = 2.5;
     const SPITTER_DOUBLE_RATE_SCORE = 500;
     const ENERGY_BALL_SPEED = 230;
+    const BOSS_ENERGY_BALL_SPEED = 414;
     const BOSS_SLOWNESS_REDUCTION = 0.5;
     const BOSS_ATTACK_TIME_DECAY = 0.97;
     const ZOMBIE_VARIANTS = {
@@ -1107,6 +1126,55 @@
         opacity: ember ? 0.42 + Math.random() * 0.58 : 0.18 + Math.random() * 0.53,
         color: ember ? (index % 4 === 0 ? "#ffc17a" : "#ec7135") : (index % 3 === 0 ? "#c2a998" : "#9b9385")
       };
+    });
+    const NINJA_HEIGHT = 48;
+    // Positions within the ninja.svg view box.
+    const NINJA_CENTER_X = 0.42;
+    const NINJA_BAND_ENDS = { left: 0.845, top: 0.125, bottom: 0.33 };
+    const NINJA_EYES = [
+      { x: 0.288, y: 0.444, radiusX: 0.108, radiusY: 0.100, browCut: 0.71, browAngle: 0.08 },
+      { x: 0.546, y: 0.446, radiusX: 0.107, radiusY: 0.099, browCut: 0.69, browAngle: -0.08 }
+    ];
+    const skullSprites = loadSprite("difficulty-skulls.png");
+    const ninjaSprite = loadSprite("ninja.svg");
+    const ninjaBodySprite = document.createElement("canvas");
+    ninjaBodySprite.width = 0;
+    const partnerNinjaSprite = document.createElement("canvas");
+    const ninjaBandEnds = document.createElement("canvas");
+    const partnerNinjaBandEnds = document.createElement("canvas");
+    ninjaSprite.addEventListener("load", () => {
+      const height = NINJA_HEIGHT * 3;
+      const width = Math.round(height * ninjaSprite.naturalWidth / ninjaSprite.naturalHeight);
+      ninjaBodySprite.width = partnerNinjaSprite.width = width;
+      ninjaBodySprite.height = partnerNinjaSprite.height = height;
+      const body = ninjaBodySprite.getContext("2d");
+      body.drawImage(ninjaSprite, 0, 0, width, height);
+      // Cover the baked-in eyes on the runtime sprite. This part of the mask is solid black.
+      body.fillStyle = "#000";
+      body.fillRect(width * 0.165, height * 0.333, width * 0.505, height * 0.227);
+      const tint = partnerNinjaSprite.getContext("2d");
+      if ("filter" in tint) {
+        tint.filter = "hue-rotate(185deg) saturate(1.45)";
+        tint.drawImage(ninjaBodySprite, 0, 0);
+      } else {
+        // Fallback for canvas implementations without filters.
+        tint.drawImage(ninjaBodySprite, 0, 0);
+        tint.globalCompositeOperation = "hue";
+        tint.fillStyle = "#20b9ed";
+        tint.fillRect(0, 0, width, height);
+        tint.globalCompositeOperation = "destination-in";
+        tint.drawImage(ninjaBodySprite, 0, 0);
+      }
+      // Separate the ends from each colored body so the cloth flexes at the knot.
+      const left = Math.round(width * NINJA_BAND_ENDS.left);
+      const top = Math.round(height * NINJA_BAND_ENDS.top);
+      const bandHeight = Math.round(height * NINJA_BAND_ENDS.bottom) - top;
+      for (const [sprite, ends] of [[ninjaBodySprite, ninjaBandEnds], [partnerNinjaSprite, partnerNinjaBandEnds]]) {
+        ends.width = width - left;
+        ends.height = bandHeight;
+        ends.getContext("2d").drawImage(sprite, left, top, ends.width, bandHeight, 0, 0, ends.width, bandHeight);
+        sprite.getContext("2d").clearRect(left, top, ends.width, bandHeight);
+      }
     });
     const zombieSprite = loadSprite("zombie.png");
     const defenderZombieSprite = loadSprite("Defender_zombie.png");
@@ -1231,7 +1299,7 @@
     let shakeTime = 0;
     const guestHighScores = loadHighScores();
     const weaponUnlocks = new Map();
-    let coopNormalBest = readCoopNormalBest();
+    let coopBestScores = readCoopBestScores();
     let guestCheckpoint = loadLocalCheckpoint();
     let coopCheckpoint = loadLocalCheckpoint(COOP_SAVED_RUN_KEY);
     let resumedCheckpoint = null;
@@ -1323,6 +1391,7 @@
     ];
     const BOW_UPGRADES = [
       ...UPGRADE_POOL.filter(card => card.id !== "burst"),
+      { id: "biggerArrows", name: "Bigger Arrows", icon: "WIDE", rarity: "Rare", value: 1 },
       { id: "multishot", name: "Multishot", icon: "FAN", rarity: "Exotic", value: 1 },
       { id: "supercharge", name: "Supercharge", icon: "MAX", rarity: "Mythic", value: 0.2 },
       { id: "split", name: "Split", icon: "SPLIT", rarity: "Mythic", value: 1 }
@@ -1359,6 +1428,10 @@
 
     function weaponScoreMode(mode, weapon) {
       return weapon && weapon !== "shurican" ? `${weapon}-${mode}` : mode;
+    }
+
+    function weaponUnlockThreshold(baseScore, mode) {
+      return Math.ceil(baseScore * WEAPON_UNLOCK_SCORE_MULTIPLIERS[mode]);
     }
 
     function loadSprite(filename) {
@@ -1440,8 +1513,11 @@
       const { unlockScore, unlockDrop } = WEAPONS[weapon];
       if (!unlockScore && !unlockDrop) return true;
       if (storedWeaponUnlock(weapon)) return true;
-      return Boolean(unlockScore && (coopNormalBest >= unlockScore || WEAPON_IDS.some(id =>
-        displayedHighScore(weaponScoreMode("normal", id)) >= unlockScore)));
+      return Boolean(unlockScore && DIFFICULTY_IDS.some(mode => {
+        const threshold = weaponUnlockThreshold(unlockScore, mode);
+        return coopBestScores[mode] >= threshold ||
+          WEAPON_IDS.some(id => displayedHighScore(weaponScoreMode(mode, id)) >= threshold);
+      }));
     }
 
     function availableDropWeapons(chest, refresh = false) {
@@ -1730,7 +1806,7 @@
         this.swirling = this.rampage = this.rampageTimer = 0;
         this.multishot = this.supercharge = this.charming = 0;
         this.thundering = this.radiance = 0;
-        this.split = 0;
+        this.split = this.biggerArrows = 0;
         this.marking = this.xFactor = 0;
         this.jump = this.explosionRange = this.fragments = this.clusters = this.splitting = 0;
         this.biggerBombs = 0;
@@ -1823,13 +1899,33 @@
       }
 
       updateRunAnimation(dt, dx, dy) {
-        const animation = this[WALK_ANIMATION] ??= { phase: 0, amount: 0, leanX: 0, leanY: 0 };
-        const blend = 1 - Math.exp(-14 * dt);
-        animation.amount += (Math.hypot(dx, dy) - animation.amount) * blend;
+        const animation = this[WALK_ANIMATION] ??= {
+          phase: this === partner ? Math.PI : 0,
+          variationPhase: this === partner ? Math.PI : 0,
+          variation: 0, amount: 0, leanX: 0, leanY: 0, facing: -1
+        };
+        if (Math.abs(dx) > 0.08 && Math.sign(dx) !== animation.facing) {
+          animation.facing = Math.sign(dx);
+        }
+        const movement = Math.hypot(dx, dy);
+        const blend = 1 - Math.exp(-23 * dt);
+        animation.amount += (movement - animation.amount) * blend;
         animation.leanX += (dx - animation.leanX) * blend;
         animation.leanY += (dy - animation.leanY) * blend;
-        const pace = Math.min(20, this.speed * 0.084) * Math.sqrt(animation.amount);
-        animation.phase = (animation.phase + dt * pace) % FULL_CIRCLE;
+        const pace = Math.min(17, this.speed * movement * 0.073);
+        advanceWalkCycle(animation, dt * pace, 6);
+      }
+
+      updateGaze(dt) {
+        if (this.health <= 0 || reducedMotion.matches) return;
+        const target = nearestHostileZombie(this);
+        const dx = (target?.x ?? this.x) - this.x;
+        const dy = (target?.y ?? this.y) - this.y;
+        const distance = Math.max(1, Math.hypot(dx, dy));
+        const gaze = this[EYE_TRACKING] ??= { x: 0, y: 0 };
+        const blend = 1 - Math.exp(-18 * dt);
+        gaze.x += (dx / distance - gaze.x) * blend;
+        gaze.y += (dy / distance - gaze.y) * blend;
       }
 
       draw() {
@@ -1837,20 +1933,74 @@
         ctx.translate(this.x, this.y);
         if (partner && this.health <= 0) ctx.globalAlpha = 0.42;
 
-        const animation = this[WALK_ANIMATION];
-        const amount = this.health > 0 ? animation?.amount ?? 0 : 0;
-        const phase = animation?.phase ?? 0;
-        const lift = (1 - Math.cos(phase * 2)) * amount * 1.35;
-        ctx.fillStyle = "rgba(0, 0, 0, 0.25)";
+        const run = this[WALK_ANIMATION];
+        const animation = this.health > 0 && !reducedMotion.matches ? run : null;
+        const facing = run?.facing ?? -1;
+        const { amount = 0, phase = 0, leanX = 0, leanY = 0, variation = 0 } = animation ?? {};
+        const stride = Math.sin(phase);
+        const plant = stride * stride;
+        const release = 1 - plant;
+        const lift = release * amount * (0.85 + variation * 0.25);
+        const shadowY = NINJA_HEIGHT / 2 - 2;
+        ctx.fillStyle = "rgba(0, 0, 0, 0.32)";
         ctx.beginPath();
-        ctx.ellipse(0, 26, 25 - lift * 0.6, 8 - lift * 0.24, 0, 0, FULL_CIRCLE);
+        ctx.ellipse(0, shadowY, 18 - lift, 5 - lift * 0.4, 0, 0, FULL_CIRCLE);
         ctx.fill();
 
-        if (amount > 0.001) {
-          const sway = Math.sin(phase) * amount;
-          ctx.translate(animation.leanX * 2 + sway * 0.55, animation.leanY * 1.3 - lift);
-          ctx.rotate(animation.leanX * 0.09 + sway * 0.016);
+        if (ninjaBodySprite.width > 0) {
+          const width = NINJA_HEIGHT * ninjaSprite.naturalWidth / ninjaSprite.naturalHeight;
+          const squash = (0.032 + variation * 0.006) * plant * amount;
+          const push = 1 + release * (2.05 + variation * 0.4);
+          const roll = Math.cos(phase - 0.22) ** 2;
+          const tilt = leanX * (0.09 + roll * (0.06 + variation * 0.02));
+          // Lift toward the top of the screen on both upward and downward steps.
+          const groundY = shadowY + leanY - (lift + Math.abs(leanY) * (push - 1));
+          const topClearance = NINJA_HEIGHT * (1 - squash) + Math.abs(tilt) * width * 0.55 + 1;
+          // Push into the direction of travel and settle over the shadow on contact.
+          ctx.translate(leanX * push, Math.max(topClearance - this.y, groundY));
+          ctx.rotate(tilt);
+          // The source knot is on the right, behind the ninja when facing left.
+          ctx.scale(-facing * (1 + squash * 0.7), 1 - squash);
+          const sprite = this === partner ? partnerNinjaSprite : ninjaBodySprite;
+          const ends = this === partner ? partnerNinjaBandEnds : ninjaBandEnds;
+          const endWidth = width * ends.width / sprite.width;
+          ctx.save();
+          ctx.translate(width * (1 - NINJA_CENTER_X) - endWidth, NINJA_HEIGHT * (NINJA_BAND_ENDS.top - 1));
+          // Keep the joint fixed and let just the tips rise and fall with the stride.
+          ctx.transform(1, Math.sin(phase * 2 - 0.55) * amount * 0.16, 0, 1, 0, 0);
+          ctx.drawImage(ends, 0, 0, endWidth, NINJA_HEIGHT * ends.height / sprite.height);
+          ctx.restore();
+          ctx.drawImage(sprite, -width * NINJA_CENTER_X, -NINJA_HEIGHT, width, NINJA_HEIGHT);
+          this.drawEyes(width, tilt, -facing, plant * amount);
+        } else {
+          const scale = NINJA_HEIGHT / (this.radius * 2);
+          ctx.scale(scale, scale);
+          this.drawOriginalBody();
         }
+        ctx.restore();
+      }
+
+      drawEyes(width, tilt, mirror, contact) {
+        const gaze = this.health > 0 && !reducedMotion.matches ? this[EYE_TRACKING] : null;
+        const { x = 0, y = 0 } = gaze ?? {};
+        const cos = Math.cos(tilt);
+        const sin = Math.sin(tilt);
+        // Undo the body's tilt and mirror so the eyes move toward the enemy.
+        const offsetX = (x * cos + y * sin) * mirror * 1.7;
+        const offsetY = (y * cos - x * sin) * 1.1;
+        const squash = Math.hypot(x, y) * 0.09 + contact * 0.04;
+        ctx.fillStyle = "#fff";
+        for (const eye of NINJA_EYES) {
+          ctx.beginPath();
+          ctx.ellipse((eye.x - NINJA_CENTER_X) * width + offsetX, (eye.y - 1) * NINJA_HEIGHT + offsetY,
+            eye.radiusX * width * (1 + squash * 0.5), eye.radiusY * NINJA_HEIGHT * (1 - squash),
+            eye.browAngle, -eye.browCut, Math.PI + eye.browCut);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+
+      drawOriginalBody() {
         ctx.fillStyle = "#070707";
         ctx.beginPath();
         ctx.arc(0, 0, this.radius, 0, Math.PI * 2);
@@ -1883,8 +2033,6 @@
         ctx.moveTo(13, -2);
         ctx.lineTo(4, 0);
         ctx.stroke();
-
-        ctx.restore();
       }
     }
 
@@ -1914,7 +2062,7 @@
         this.health = this.maxHealth;
         this.baseAttackDamage = 1 + Math.floor(scoreStrength / ZOMBIE_DAMAGE_SCALING_STEP) * 0.25;
         this.attackDamage = this.baseAttackDamage * (variant?.damage ?? 1);
-        this.attackCooldown = Math.max(0.25, 1.1 - speedScore * 0.001) / (variant?.attackSpeed ?? 1);
+        this.attackCooldown = Math.max(0.85, 1.1 - speedScore * 0.0001) / (variant?.attackSpeed ?? 1);
         this.damageReduction = variant?.damageReduction ?? 0;
         this.attackTimer = Math.random() * 0.25;
         this.shotTimer = SPITTER_SHOT_INTERVAL;
@@ -1965,37 +2113,43 @@
       }
 
       updateShuffle(dt, dx, dy) {
-        if (dt <= 0) return;
+        if (dt <= 0 || reducedMotion.matches) return;
         const animation = this[WALK_ANIMATION] ??= {
-          phase: this.id * 2.4 % FULL_CIRCLE, amount: 0, forwardX: 0, forwardY: 0
+          phase: this.id * 2.4 % FULL_CIRCLE,
+          variationPhase: this.id * 1.7 % FULL_CIRCLE,
+          variation: 0, amount: 0, forwardX: 0, forwardY: 0
         };
         const distance = Math.hypot(dx, dy);
         const directionScale = distance || 1;
         const amount = Math.min(1, distance / (52 * dt));
-        const blend = Math.min(1, dt * 10);
+        const blend = 1 - Math.exp(-14 * dt);
         animation.amount += (amount - animation.amount) * blend;
         animation.forwardX += (dx / directionScale - animation.forwardX) * blend;
         animation.forwardY += (dy / directionScale - animation.forwardY) * blend;
-        animation.phase = (animation.phase + Math.min(distance * 0.07, dt * 7.6)) % FULL_CIRCLE;
+        const cadence = 0.076 + (this.id % 7) * 0.003;
+        advanceWalkCycle(animation, Math.min(distance * cadence, dt * 9), 3);
       }
 
       applyShuffle(strength = 1) {
         const animation = this[WALK_ANIMATION];
-        if (!animation || animation.amount < 0.001) return;
+        if (!animation || animation.amount < 0.001 || reducedMotion.matches) return;
         const amount = animation.amount * strength;
         const cycle = animation.phase / FULL_CIRCLE;
-        const longStride = 0.6 + (this.id % 5) * 0.018;
+        const longStride = 0.63 + (this.id % 5) * 0.013;
         const onLongStride = cycle < longStride;
         const progress = onLongStride ? cycle / longStride : (cycle - longStride) / (1 - longStride);
-        // The weight settles early on the planted foot, then releases into the next step.
-        const contact = Math.min(progress / 0.28, (1 - progress) / 0.72);
-        const weight = contact * contact * (3 - 2 * contact) * (onLongStride ? 1 : 0.52);
+        // Arrive quickly, hold the weight on the planted side, then drag forward.
+        const contact = Math.min(progress / 0.22, 1, (1 - progress) / 0.61);
+        const weight = contact ** 3 * (10 + contact * (-15 + 6 * contact));
+        const followThrough = Math.sin(Math.PI * progress) ** 2;
+        const force = amount * (onLongStride ? 1 + animation.variation * 0.08 : 0.48 - animation.variation * 0.04);
         const plantedSide = (this.id % 2 === 0) === onLongStride ? 1 : -1;
-        const sway = weight * plantedSide;
-        const lurch = weight * 3.6 - Math.sin(Math.PI * progress) ** 2 * 2.6;
-        ctx.translate(amount * (sway * 2.1 + animation.forwardX * lurch),
-          amount * (weight * 1.5 + animation.forwardY * lurch));
-        ctx.rotate(amount * (sway * 0.095 + animation.forwardX * weight * 0.04));
+        const sway = force * plantedSide * weight;
+        const lurch = force * (3.4 * followThrough - 2.4 * weight);
+        const squash = 0.055 * force * weight;
+        ctx.translate(sway * 1.9 + animation.forwardX * lurch, squash * 25 + animation.forwardY * lurch * 0.4);
+        ctx.rotate(sway * 0.13 + animation.forwardX * amount * 0.075);
+        ctx.scale(1 + squash * 0.6, 1 - squash);
       }
 
       moveToward(dt, target) {
@@ -2240,13 +2394,13 @@
 
       drawCritter(tints, context = ctx) {
         const ctx = context;
-        const animation = this[WALK_ANIMATION];
+        const animation = reducedMotion.matches ? null : this[WALK_ANIMATION];
         ctx.strokeStyle = "#141412";
         ctx.lineWidth = 5;
         ctx.lineCap = "round";
         for (let i = 0; i < 3; i++) {
           const x = (i - 1) * 19;
-          const step = animation ? Math.sin(animation.phase * 2 + i * 2) * animation.amount * 7 : 0;
+          const step = animation ? Math.sin(animation.phase * 3 + i * 2) * animation.amount * 5 : 0;
           ctx.beginPath();
           ctx.moveTo(x * 0.55, 6);
           ctx.lineTo(x * 1.4, 17 + step);
@@ -2481,7 +2635,8 @@
           const shots = this.barrageShots ?? 14; // Older checkpoints saved the 14-shot barrage in progress.
           const progress = (shots - this.shotsLeft) / (shots - 1);
           const spread = (progress - 0.5) * BOSS_BARRAGE_SPREAD;
-          fireEnergyBall(this, this.barrageAngle + spread + (Math.random() - 0.5) * 0.08);
+          const jitter = (Math.random() - 0.5) * BOSS_BARRAGE_ANGLE_JITTER;
+          fireEnergyBall(this, this.barrageAngle + spread + jitter);
           this.nextShotTime += BOSS_BARRAGE_SWEEP_TIME / (shots - 1);
           this.shotsLeft -= 1;
           if (this.shotsLeft === 0) {
@@ -2683,7 +2838,7 @@
       drawBody(landing, context = ctx) {
         const ctx = context;
         const dash = this.phase === "dash" && !this.dead;
-        const step = this.dead ? 0 : Math.sin(this.walkCycle) * 11;
+        const step = this.dead || reducedMotion.matches ? 0 : Math.sin(this.walkCycle) * 11;
         const raised = landing || this.phase === "jump" ? 1 : this.phase === "slamWindup"
           ? clamp(this.phaseTime / BOSS_SLAM_WINDUP, 0, 1) : 0;
         const slammed = this.phase === "slam" ? Math.max(0, 1 - this.phaseTime / 0.42) : 0;
@@ -2768,10 +2923,10 @@
         this.sourceType = source.type;
         if (source.charmedBy != null) this.charmedBy = source.charmedBy;
         this.radius = fromBoss ? 12 : 9;
-        const multiplier = fromBoss ? 2 : 1;
-        this.damage = source.baseAttackDamage * multiplier;
-        this.vx = dx * ENERGY_BALL_SPEED * multiplier;
-        this.vy = dy * ENERGY_BALL_SPEED * multiplier;
+        this.damage = source.baseAttackDamage * (fromBoss ? 2 : 1);
+        const speed = fromBoss ? BOSS_ENERGY_BALL_SPEED : ENERGY_BALL_SPEED;
+        this.vx = dx * speed;
+        this.vy = dy * speed;
       }
 
       update(dt, opponents) {
@@ -2810,10 +2965,14 @@
     }
 
     class ThrowingStar {
-      constructor(x, y, targetX, targetY, angleOffset = 0, laneOffset = 0, launchDelay = 0, owner = player) {
+      constructor(x, y, targetX, targetY, angleOffset = 0, laneOffset = 0, launchDelay = 0, owner = player, arrowSize = null) {
         this.x = x;
         this.y = y;
-        this.radius = 12;
+        this.radius = arrowSize?.radius ?? 12;
+        if (arrowSize) {
+          this.kind = "arrow";
+          this.widthScale = arrowSize.widthScale;
+        }
         this.ownerIndex = owner === partner ? 1 : 0;
         this.speed = owner.projectileSpeed;
         this.damage = owner.damage;
@@ -3304,6 +3463,14 @@
 
     function clamp(value, min, max) {
       return Math.max(min, Math.min(max, value));
+    }
+
+    function advanceWalkCycle(animation, step, cyclesPerVariation) {
+      if (step <= 0) return;
+      animation.variationPhase = (animation.variationPhase + step / cyclesPerVariation) % FULL_CIRCLE;
+      // Build toward an occasional heavier step. The variation follows travel, so it pauses at rest.
+      animation.variation = Math.max(0, Math.sin(animation.variationPhase)) ** 4;
+      animation.phase = (animation.phase + step * (1 - animation.variation * 0.06)) % FULL_CIRCLE;
     }
 
     function isInsideArena({ x, y }, margin = 0) {
@@ -4050,7 +4217,7 @@
       }
       if (wasCharmed) return;
       killCount += 1;
-      const unlockedByScore = difficulty === "normal" && WEAPON_SCORE_MILESTONES.get(killCount);
+      const unlockedByScore = WEAPON_SCORE_MILESTONES[difficulty].get(killCount);
       if (unlockedByScore && !isWeaponUnlocked(unlockedByScore)) {
         const saved = grantWeaponUnlock(unlockedByScore);
         weaponUnlockNotice = { weapon: unlockedByScore, saved, until: survivalTime + 4 };
@@ -4237,9 +4404,9 @@
     function triggerChainReaction(zombie, owner = player) {
       if (owner.chainReaction === 0 || Math.random() >= owner.chainReaction) return;
       const startAngle = Math.random() * FULL_CIRCLE;
+      const arrowSize = owner.weapon === "bow" ? bowArrowSize(owner, 12) : null;
       for (let i = 0; i < 5; i++) {
-        const star = new ThrowingStar(zombie.x, zombie.y, zombie.x + 1, zombie.y, startAngle + FULL_CIRCLE * i / 5, 0, 0, owner);
-        if (owner.weapon === "bow") star.kind = "arrow";
+        const star = new ThrowingStar(zombie.x, zombie.y, zombie.x + 1, zombie.y, startAngle + FULL_CIRCLE * i / 5, 0, 0, owner, arrowSize);
         star.hitZombieIds.add(zombie.id);
         star.canTriggerChain = false;
         stars.push(star);
@@ -4490,6 +4657,7 @@
         downed.health = downed.maxHealth * 0.4;
         downed.knockbackX = downed.knockbackY = 0;
         delete downed[WALK_ANIMATION];
+        delete downed[EYE_TRACKING];
         downed.reviveProtection = COOP_REVIVE_PROTECTION;
         reviveProgress = 0;
       }
@@ -4544,7 +4712,7 @@
         return;
       }
       previousRunBest = coopHighScore(difficulty, player.weapon);
-      if (difficulty === "normal") coopNormalBest = Math.max(coopNormalBest, killCount);
+      coopBestScores[difficulty] = Math.max(coopBestScores[difficulty], killCount);
       for (const weapon of new Set([player.weapon, partner.weapon])) {
         if (killCount > coopHighScore(difficulty, weapon)) {
           try {
@@ -4557,15 +4725,17 @@
     }
 
     function coopHighScoreKey(mode, weapon) {
-      return `ninja-head-survival-coop-best-${weaponScoreMode(mode, weapon)}`;
+      return `${COOP_HIGH_SCORE_KEY}${weaponScoreMode(mode, weapon)}`;
     }
 
     function coopHighScore(mode, weapon) {
       return loadHighScore(coopHighScoreKey(mode, weapon));
     }
 
-    function readCoopNormalBest() {
-      return Math.max(...WEAPON_IDS.map(weapon => coopHighScore("normal", weapon)));
+    function readCoopBestScores() {
+      return Object.fromEntries(DIFFICULTY_IDS.map(mode => [
+        mode, Math.max(...WEAPON_IDS.map(weapon => coopHighScore(mode, weapon)))
+      ]));
     }
 
     function update(dt) {
@@ -4671,6 +4841,8 @@
       }
 
       if (partner) updateRevive(dt);
+      player.updateGaze(dt);
+      partner?.updateGaze(dt);
       if (pendingScoreUpgrades > 0) {
         pendingScoreUpgrades -= 1;
         openUpgrade("score");
@@ -4748,11 +4920,11 @@
 
     function drawPlayerAttackBar(fighter, x, y, width, height) {
       const capacity = 1 + fighter.burst;
-      const recharge = fighter.attackCharges < capacity
-        ? clamp(fighter.rechargeTimer / fighter.rechargeDuration, 0, 1)
-        : 0;
+      const full = fighter.attackCharges >= capacity;
+      const recharge = full ? 0 : clamp(fighter.rechargeTimer / fighter.rechargeDuration, 0, 1);
+      const color = full ? "#df9445" : "#edac59";
       drawHudBar(x, y, width, height, (fighter.attackCharges + recharge) / capacity,
-        `${fighter.attackCharges} / ${capacity}`, "#edac59", "#3e2e22");
+        `${fighter.attackCharges} / ${capacity}`, color, "#3e2e22");
     }
 
     function drawHud() {
@@ -4858,7 +5030,7 @@
           ? (reviveProgress > 0 ? `REVIVING ${Math.max(1, Math.ceil(COOP_REVIVE_TIME - reviveProgress))}` : "STAY NEAR TO REVIVE")
           : `P${index + 1}`;
         const labelX = clamp(fighter.x, 100, WIDTH - 100);
-        const labelY = Math.max(19, fighter.y - 38);
+        const labelY = Math.max(19, fighter.y - 46);
         ctx.strokeText(label, labelX, labelY);
         ctx.fillText(label, labelX, labelY);
         ctx.restore();
@@ -5388,97 +5560,169 @@
       ctx.fillText(versionLabel, 73, 765, 680);
     }
 
-    function drawDifficultySkull(x, y, id, accent) {
+    function drawDifficultySkull(x, y, id, size) {
+      const cell = skullSprites.naturalWidth / DIFFICULTY_IDS.length;
+      if (!cell) {
+        drawEngravedSeal(ctx, x, y, size * 0.32, DIFFICULTIES[id].accent);
+        return;
+      }
+      const sourceX = DIFFICULTY_IDS.indexOf(id) * cell;
+      ctx.save();
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(skullSprites, sourceX, 0, cell, skullSprites.naturalHeight,
+        x - size / 2, y - size / 2, size, size);
+      ctx.restore();
+    }
+
+    function drawDifficultyCard(card, index) {
+      const { action: id, x, y, width, height } = card;
+      const { label, accent, description } = DIFFICULTIES[id];
+      const selected = id === difficultySelection;
+      const center = x + width / 2;
+      const artY = y + 147;
+      const time = reducedMotion.matches ? 0 : lastTime / 1000;
+      const pulse = Math.sin(time * 3 + index * 2);
+      drawInterfacePanel(x, y, width, height, {
+        top: ["#102332", "#342015", "#30101d"][index], bottom: "#120f0e",
+        border: selected ? accent : accent + "80", engraved: true
+      });
+
+      ctx.save();
+      ctx.globalAlpha = (selected ? 0.88 : 0.56) + pulse * 0.08;
+      const glow = ctx.createRadialGradient(center, artY, 20, center, artY, 153);
+      glow.addColorStop(0, accent + "b0");
+      glow.addColorStop(0.65, accent + "30");
+      glow.addColorStop(1, accent + "00");
+      ctx.fillStyle = glow;
+      ctx.fillRect(center - 153, y + 12, 306, 288);
+      if (settings.particles) {
+        ctx.fillStyle = accent;
+        for (let i = 0; i < 16; i++) {
+          const age = (time * (0.25 + i % 3 * 0.05) + i * 0.381 + index * 0.2) % 1;
+          const side = i % 2 ? 1 : -1;
+          const drift = Math.sin(age * 5 + i) * 11;
+          const emberX = center + side * (76 + i % 5 * 13 + drift);
+          ctx.globalAlpha = Math.sin(age * Math.PI) * (selected ? 0.88 : 0.54);
+          drawEngravedDiamond(ctx, emberX, y + 271 - age * 250, 1.5 + i % 3, accent);
+        }
+      }
+      ctx.restore();
+      drawDifficultySkull(center, artY, id, selected ? 262 : 244);
+      ctx.fillStyle = accent;
+      ctx.font = `bold 40px ${DISPLAY_FONT}`;
+      ctx.fillText(label.toUpperCase(), center, y + 312);
+      drawEngravedDivider(center, y + 332, 99, accent + "99");
+      ctx.fillStyle = UI_IVORY;
+      ctx.font = "22px Arial";
+      for (const [line, text] of description.split(" · ").entries()) {
+        ctx.fillText(text, center, y + 370 + line * 31, width - 46);
+      }
+      if (selected) {
+        ctx.strokeStyle = accent;
+        ctx.lineWidth = 2;
+        traceMenuFrame(x, y, width, height, 7);
+        ctx.stroke();
+        drawEngravedDiamond(ctx, center, y + height - 11, 8, accent);
+      }
+    }
+
+    function drawSelectionHint(action) {
+      const pad = gamepadInput.index !== null;
+      if (!pad && touchInput.matches) return;
+      const choose = pad ? "Left stick" : "←  →";
+      const confirm = pad ? gamepadButtonLabel("confirm") : "Enter";
+      const back = pad ? gamepadButtonLabel("back") : "Esc";
+      const hint = action ? `     ·     ${confirm} to ${action}` : "";
+      ctx.fillStyle = UI_MUTED;
+      ctx.font = "19px Arial";
+      ctx.fillText(`${choose} to choose${hint}     ·     ${back} to go back`, WIDTH / 2, 755);
+    }
+
+    function drawCoopDevice(x, y, keyboard, color) {
       ctx.save();
       ctx.translate(x, y);
-
-      const glow = ctx.createRadialGradient(0, 0, 12, 0, 0, 106);
-      glow.addColorStop(0, `${accent}52`);
-      glow.addColorStop(1, `${accent}00`);
-      ctx.fillStyle = glow;
-      ctx.fillRect(-106, -106, 212, 212);
-      drawEngravedSeal(ctx, 0, 0, 91, `${accent}8c`);
-
-      const bone = ctx.createLinearGradient(-24, -65, 24, 72);
-      bone.addColorStop(0, "#fff3d4");
-      bone.addColorStop(1, id === "hard" ? "#b87366" : "#ac9672");
-      ctx.fillStyle = bone;
-      ctx.strokeStyle = "#181412";
-      ctx.lineWidth = 5;
-      ctx.lineJoin = "round";
-      ctx.beginPath();
-      ctx.moveTo(-26, 63);
-      ctx.lineTo(-34, 41);
-      ctx.lineTo(-50, 37);
-      ctx.bezierCurveTo(-75, 12, -68, -35, -47, -53);
-      ctx.bezierCurveTo(-24, -74, 24, -74, 47, -53);
-      ctx.bezierCurveTo(68, -35, 75, 12, 50, 37);
-      ctx.lineTo(34, 41);
-      ctx.lineTo(26, 63);
-      ctx.quadraticCurveTo(0, 75, -26, 63);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      for (const side of [-1, 1]) {
-        ctx.save();
-        ctx.scale(side, 1);
-        ctx.fillStyle = "#21191a";
-        ctx.beginPath();
-        if (id === "hard") {
-          ctx.moveTo(9, -1);
-          ctx.lineTo(43, -19);
-          ctx.quadraticCurveTo(54, 7, 37, 19);
-          ctx.quadraticCurveTo(15, 23, 9, -1);
-        } else {
-          ctx.ellipse(28, -2, 17, id === "easy" ? 14 : 19, -0.15, 0, FULL_CIRCLE);
-        }
-        ctx.fill();
-
-        ctx.fillStyle = accent;
-        ctx.beginPath();
-        ctx.ellipse(26, id === "hard" ? 5 : -1, id === "hard" ? 6 : 3.5, 3.5, 0, 0, FULL_CIRCLE);
-        ctx.fill();
-        ctx.restore();
-      }
-
-      ctx.fillStyle = "#21191a";
-      ctx.beginPath();
-      ctx.moveTo(0, 12);
-      ctx.lineTo(8, 28);
-      ctx.lineTo(-8, 28);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.strokeStyle = "#604737";
       ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(-23, 47);
-      ctx.quadraticCurveTo(0, id === "easy" ? 59 : 51, 23, 47);
-      for (const tooth of [-14, -5, 5, 14]) {
-        ctx.moveTo(tooth, 45);
-        ctx.lineTo(tooth, 60);
+      ctx.strokeStyle = ctx.fillStyle = color;
+      ctx.lineJoin = "round";
+      if (keyboard) {
+        ctx.strokeRect(-42, -25, 84, 50);
+        for (let row = 0; row < 3; row++) {
+          for (let column = 0; column < 7; column++) {
+            ctx.fillRect(-34 + column * 10, -17 + row * 9, 7, 6);
+          }
+        }
+        ctx.fillRect(-22, 11, 44, 5);
+      } else {
+        ctx.beginPath();
+        ctx.moveTo(-20, -23);
+        ctx.lineTo(20, -23);
+        ctx.bezierCurveTo(38, -23, 50, 27, 35, 29);
+        ctx.quadraticCurveTo(26, 30, 15, 13);
+        ctx.lineTo(-15, 13);
+        ctx.quadraticCurveTo(-26, 30, -35, 29);
+        ctx.bezierCurveTo(-50, 27, -38, -23, -20, -23);
+        ctx.stroke();
+        ctx.fillRect(-29, -7, 20, 5);
+        ctx.fillRect(-21.5, -14.5, 5, 20);
+        for (const [dx, dy] of [[-7, 0], [7, 0], [0, -7], [0, 7]]) {
+          ctx.beginPath();
+          ctx.arc(20 + dx, -4 + dy, 3, 0, FULL_CIRCLE);
+          ctx.fill();
+        }
       }
-      ctx.stroke();
       ctx.restore();
     }
 
     function drawCoopSetup() {
       drawMenuBackdrop();
-      drawScreenTitle("LOCAL CO-OP", 164);
+      drawScreenTitle("LOCAL CO-OP", 98);
       ctx.fillStyle = UI_MUTED;
-      ctx.font = "24px Arial";
-      ctx.fillText("Share the arena, pick your own upgrades, and revive your partner.", WIDTH / 2, 218);
-      drawInterfacePanel(326, 258, 548, 282, { border: "#9a7954", engraved: true });
+      ctx.font = "22px Arial";
+      ctx.fillText("Share the arena, choose your own upgrades, and revive your partner.", WIDTH / 2, 158);
       menuButtons.length = 0;
-      for (const [index, { label }] of COOP_SETUP_OPTIONS.entries()) {
-        menuButtons.push(drawMenuButton(label, WIDTH / 2 - 250, 280 + 81 * index, 500, 62, coopSetupSelection === index));
-      }
-      ctx.fillStyle = mainMenuMessage ? "#ffb897" : UI_MUTED;
-      ctx.font = "23px Arial";
       const count = connectedGamepads.length;
-      ctx.fillText(mainMenuMessage || `${count} controller${count === 1 ? "" : "s"} detected. Connect and press a button to join.`,
-        WIDTH / 2, 605);
+      for (const [index, option] of COOP_SETUP_OPTIONS.entries()) {
+        const selected = coopSetupSelection === index;
+        if (option.action === "back") {
+          menuButtons.push(drawMenuButton("BACK", 493, 657, 214, 60, selected));
+          continue;
+        }
+        const y = 206 + index * 181;
+        const bounds = { x: 154, y, width: 892, height: 159 };
+        menuButtons.push(bounds);
+        drawInterfacePanel(bounds.x, y, bounds.width, bounds.height, {
+          top: selected ? "#473326" : "#261d18", bottom: selected ? "#291c16" : "#14100f",
+          border: selected ? "#ffd495" : "#866747", engraved: true
+        });
+        drawCoopDevice(247, y + 80, option.action === "keyboard", "#ff8c90");
+        drawCoopDevice(389, y + 80, false, "#83e1f4");
+        ctx.fillStyle = UI_GOLD;
+        ctx.font = "bold 28px Arial";
+        ctx.fillText("+", 318, y + 89);
+        ctx.save();
+        ctx.textAlign = "left";
+        drawWornTitle(option.label, 486, y + 72, 477, 27);
+        ctx.fillStyle = UI_MUTED;
+        ctx.font = "20px Arial";
+        const detail = option.action === "keyboard" ? "P1 uses the keyboard and mouse. P2 uses a controller."
+          : "Each player uses a separate controller.";
+        ctx.fillText(detail, 486, y + 108, 472);
+        ctx.restore();
+        if (selected) drawEngravedDiamond(ctx, 1000, y + 79, 10, "#ffd495");
+      }
+      const required = COOP_SETUP_OPTIONS[coopSetupSelection]?.controllers ?? 0;
+      const needsController = count < required;
+      ctx.fillStyle = needsController ? "#ffb897" : UI_IVORY;
+      ctx.font = "21px Arial";
+      const devices = `${count} controller${count === 1 ? "" : "s"} detected`;
+      ctx.fillText(devices, WIDTH / 2, 589);
+      if (needsController) {
+        ctx.fillStyle = UI_MUTED;
+        ctx.font = "19px Arial";
+        const hint = required === 1 ? "Connect a controller and press a button to join."
+          : "Connect two controllers and press a button on each.";
+        ctx.fillText(hint, WIDTH / 2, 619);
+      }
       ctx.textAlign = "left";
     }
 
@@ -5531,122 +5775,141 @@
       ctx.restore();
     }
 
-    function drawLockedWeaponCard(entry, selected) {
-      drawInterfacePanel(-290, -270, 580, 540, { top: "#353639", bottom: "#1c1d20", border: selected ? "#b3b4ba" : "#73757b", engraved: true });
-      ctx.strokeStyle = "#aaaeb6";
-      ctx.lineWidth = 9;
+    function drawWeaponLock(x, y, scale) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(scale, scale);
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = ctx.fillStyle = "#dcc59a";
       ctx.beginPath();
-      ctx.moveTo(-26, -48);
-      ctx.lineTo(-26, -72);
-      ctx.arc(0, -72, 26, Math.PI, 0);
-      ctx.lineTo(26, -48);
+      ctx.arc(0, -3, 5, Math.PI, FULL_CIRCLE);
       ctx.stroke();
-      ctx.fillStyle = "#aaaeb6";
-      ctx.fillRect(-45, -49, 90, 66);
-      ctx.fillStyle = "#292b2e";
-      ctx.beginPath();
-      ctx.arc(0, -23, 8, 0, FULL_CIRCLE);
-      ctx.fill();
-      ctx.fillRect(-4, -22, 8, 19);
-
-      const requirement = !entry ? "Coming soon." : entry.unlockDrop ? "Unlocked from battles"
-        : `Score ${entry.unlockScore.toLocaleString()} on Normal with any weapon.`;
-      ctx.textAlign = "center";
-      ctx.fillStyle = "#d8d9dc";
-      ctx.font = "27px Arial";
-      wrapText(requirement, 0, 85, 440, 34);
-      if (entry?.unlockDrop) {
-        ctx.fillStyle = UI_MUTED;
-        ctx.font = "20px Arial";
-        ctx.fillText("Find a gray weapon chest.", 0, 119);
-      }
+      ctx.fillRect(-8, -3, 16, 12);
+      ctx.fillStyle = "#241711";
+      ctx.fillRect(-1.5, 0, 3, 6);
+      ctx.restore();
     }
 
     function drawWeaponCard(weapon, position) {
-      const depth = Math.min(1, Math.abs(position));
-      ctx.save();
-      ctx.translate(WIDTH / 2 + position * 775, 408 + depth * 10);
-      ctx.scale(1 - depth * 0.1, 1 - depth * 0.13);
-      ctx.globalAlpha = 1 - depth * 0.38;
       const entry = WEAPONS[weapon];
-      if (!isWeaponUnlocked(weapon)) {
-        drawLockedWeaponCard(entry, depth < 0.15);
+      const unlocked = isWeaponUnlocked(weapon);
+      const accent = entry?.accent ?? UI_GOLD;
+      ctx.save();
+      ctx.translate(WIDTH / 2 + position * 960, 416);
+      ctx.textAlign = "center";
+      drawInterfacePanel(-456, -202, 912, 404, {
+        top: "#2c211b", bottom: "#120f0e", border: "#cda666", engraved: true
+      });
+
+      const light = ctx.createRadialGradient(-270, 0, 8, -270, 0, 174);
+      light.addColorStop(0, accent + "45");
+      light.addColorStop(1, accent + "00");
+      ctx.fillStyle = light;
+      ctx.fillRect(-444, -174, 348, 348);
+      drawEngravedSeal(ctx, -270, 0, 133, accent + "85");
+      if (entry) drawWeaponArtwork(weapon, -270, 0, weapon === "katana" ? 1.17 : 1.51);
+      else drawWeaponLock(-270, 0, 4);
+      ctx.save();
+      ctx.translate(-84, 0);
+      ctx.rotate(Math.PI / 2);
+      drawEngravedDivider(0, 0, 148, "#947450");
+      ctx.restore();
+
+      const center = 180;
+      if (!entry) {
+        drawWornTitle("Coming soon", center, 15, 450, 45);
         ctx.restore();
         return;
       }
-
-      const { label, accent, description } = entry;
-      drawInterfacePanel(-290, -270, 580, 540, {
-        top: "#38281e", bottom: "#16130f", border: depth < 0.15 ? "#cead76" : "#877050", engraved: true
-      });
-      drawEngravedDiamond(ctx, 0, -254, 5, UI_GOLD);
-
-      const light = ctx.createRadialGradient(0, -162, 18, 0, -162, 156);
-      light.addColorStop(0, `${accent}39`);
-      light.addColorStop(1, `${accent}00`);
-      ctx.fillStyle = light;
-      ctx.fillRect(-176, -269, 352, 217);
-      drawEngravedSeal(ctx, 0, -156, 88, `${accent}73`);
-      drawWeaponArtwork(weapon, 0, -157);
-
-      ctx.textAlign = "center";
-      drawWornTitle(label, 0, -26, 490, 57);
-      ctx.fillStyle = UI_MUTED;
-      ctx.font = "23px Arial";
-      wrapText(description, 0, 20, 485, 29);
-      drawEngravedDivider(0, 89, 232, "#9d7e54");
-      for (const [index, mode] of DIFFICULTY_IDS.entries()) {
-        const x = (index - 1) * 156;
-        const level = DIFFICULTIES[mode];
-        drawInterfacePanel(x - 73, 101, 146, 151, {
-          top: "#2c231b", bottom: "#181511", border: `${level.accent}57`
-        });
-        ctx.save();
-        ctx.translate(x, 148);
-        ctx.scale(0.43, 0.43);
-        drawDifficultySkull(0, 0, mode, level.accent);
-        ctx.restore();
-        ctx.fillStyle = level.accent;
-        ctx.font = "bold 16px Arial";
-        ctx.fillText(level.label.toUpperCase(), x, 202);
-        const score = selectedCoopMode ? coopHighScore(mode, weapon) : displayedHighScore(weaponScoreMode(mode, weapon));
-        ctx.fillStyle = "#fff0d6";
-        ctx.font = "bold 28px Arial";
-        ctx.fillText(score.toLocaleString(), x, 237, 140);
+      drawWornTitle(entry.label, center, -123, 452, 49);
+      ctx.fillStyle = UI_IVORY;
+      ctx.font = "22px Arial";
+      wrapText(entry.description, center, -80, 464, 27);
+      drawEngravedDivider(center, 0, 200, "#947450");
+      if (!unlocked && entry.unlockDrop) {
+        drawWeaponLock(center, 57, 2.2);
+        ctx.fillStyle = UI_IVORY;
+        ctx.font = "22px Arial";
+        wrapText("Find a gray weapon chest during a run to unlock this weapon.", center, 112, 390, 27);
+      } else {
+        const records = selectedCoopMode ? "TEAM BESTS" : "PERSONAL BESTS";
+        ctx.fillStyle = "#eac792";
+        ctx.font = "bold 17px Arial";
+        ctx.fillText(unlocked ? records : "REACH ANY SCORE BELOW WITH ANY WEAPON", center, 34);
+        for (const [index, mode] of DIFFICULTY_IDS.entries()) {
+          const x = center + (index - 1) * 157;
+          const level = DIFFICULTIES[mode];
+          drawDifficultySkull(x, 81, mode, 73);
+          ctx.fillStyle = level.accent;
+          ctx.font = "bold 16px Arial";
+          ctx.fillText(level.label.toUpperCase(), x, 134);
+          const value = !unlocked ? weaponUnlockThreshold(entry.unlockScore, mode)
+            : selectedCoopMode ? coopHighScore(mode, weapon) : displayedHighScore(weaponScoreMode(mode, weapon));
+          ctx.fillStyle = UI_IVORY;
+          ctx.font = "bold 27px Arial";
+          ctx.fillText(value.toLocaleString(), x, 167, 146);
+        }
       }
       ctx.restore();
     }
 
     function drawWeaponScreen() {
       drawMenuBackdrop();
-      const progress = weaponSlide ? clamp((performance.now() - weaponSlide.startedAt) / WEAPON_SLIDE_TIME, 0, 1) : 1;
-      if (progress === 1) weaponSlide = null;
-      const offset = weaponSlide ? weaponSlide.direction * (1 - progress) ** 3 : 0;
-      const count = WEAPON_CAROUSEL_CARDS.length;
-      const slides = [-2, -1, 0, 1, 2].map(distance => ({
-        weapon: WEAPON_CAROUSEL_CARDS[(weaponSelection + distance + count) % count],
-        position: distance + offset
-      }));
-      slides.sort((a, b) => Math.abs(b.position) - Math.abs(a.position));
-      for (const { weapon, position } of slides) {
-        if (Math.abs(position) < 1.48) drawWeaponCard(weapon, position);
+      drawScreenTitle(selectedCoopMode ? `PLAYER ${weaponSelectionSlot + 1}  ·  WEAPONS` : "WEAPONS", 78);
+      menuButtons.length = 0;
+      for (const [index, weapon] of WEAPON_CAROUSEL_CARDS.entries()) {
+        const x = WIDTH / 2 + (index - (WEAPON_CAROUSEL_CARDS.length - 1) / 2) * 106;
+        const bounds = { x: x - 49, y: 118, width: 98, height: 77, action: "preview", index };
+        const focused = index === weaponSelection || (menuPointer && pointInRect(menuPointer, bounds));
+        drawInterfacePanel(bounds.x, bounds.y, bounds.width, bounds.height, {
+          top: focused ? "#674032" : "#291f19", bottom: focused ? "#41231c" : "#171310",
+          border: focused ? "#ffd290" : "#866747"
+        });
+        if (WEAPONS[weapon]) {
+          drawWeaponArtwork(weapon, x, 157, weapon === "katana" ? 0.32 : 0.39);
+          if (!isWeaponUnlocked(weapon)) drawWeaponLock(x + 33, 179, 0.84);
+        } else {
+          ctx.fillStyle = UI_MUTED;
+          ctx.font = `bold 34px ${DISPLAY_FONT}`;
+          ctx.fillText("?", x, 168);
+        }
+        if (index === weaponSelection) drawEngravedDiamond(ctx, x, 200, 7, "#f5c381");
+        menuButtons.push(bounds);
       }
 
-      drawScreenTitle("WEAPONS", 75);
-      ctx.fillStyle = UI_MUTED;
-      ctx.font = "20px Arial";
-      ctx.fillText(selectedCoopMode ? `Player ${weaponSelectionSlot + 1}  ·  Team bests` : "Choose a weapon", WIDTH / 2, 116);
+      const progress = weaponSlide ? clamp((performance.now() - weaponSlide.startedAt) / WEAPON_SLIDE_TIME, 0, 1) : 1;
+      if (progress === 1 || reducedMotion.matches) weaponSlide = null;
+      const offset = weaponSlide ? weaponSlide.direction * (1 - progress) ** 3 : 0;
+      const weapon = WEAPON_CAROUSEL_CARDS[weaponSelection];
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(132, 210, 936, 416);
+      ctx.clip();
+      if (weaponSlide) drawWeaponCard(WEAPON_CAROUSEL_CARDS[weaponSlide.previous], offset - weaponSlide.direction);
+      drawWeaponCard(weapon, offset);
+      ctx.restore();
 
-      menuButtons.length = 0;
-      menuButtons.push({ ...drawMenuButton("‹", 118, 362, 100, 72), action: "previous" });
-      menuButtons.push({ ...drawMenuButton("›", WIDTH - 218, 362, 100, 72), action: "next" });
-      menuButtons.push({ ...drawMenuButton("BACK", WIDTH / 2 - 100, 703, 200, 50), action: "back" });
-      const canEquip = isWeaponUnlocked(WEAPON_CAROUSEL_CARDS[weaponSelection]);
-      if (canEquip) menuButtons.push({ x: WIDTH / 2 - 290, y: 138, width: 580, height: 540, action: "equip" });
-      ctx.fillStyle = UI_MUTED;
-      ctx.font = "18px Arial";
-      const button = gamepadInput.index !== null ? gamepadButtonLabel("confirm") : "Enter";
-      ctx.fillText(canEquip ? `Select the center card or press ${button} to equip` : "Use the arrows to browse weapons", WIDTH / 2, 780);
+      for (const direction of [-1, 1]) {
+        const x = WIDTH / 2 + direction * 525;
+        const bounds = drawMenuButton("", x - 42, 374, 84, 84);
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = UI_IVORY;
+        ctx.beginPath();
+        ctx.moveTo(x - direction * 6, 401);
+        ctx.lineTo(x + direction * 8, 416);
+        ctx.lineTo(x - direction * 6, 431);
+        ctx.stroke();
+        menuButtons.push({ ...bounds, action: direction < 0 ? "previous" : "next" });
+      }
+      const canEquip = isWeaponUnlocked(weapon);
+      const back = drawMenuButton("BACK", canEquip ? 362 : 492, 651, 216, 64);
+      menuButtons.push({ ...back, action: "back" });
+      if (canEquip) {
+        const equip = drawMenuButton("EQUIP", 600, 651, 238, 64, true, { primary: true });
+        menuButtons.push({ ...equip, action: "equip" });
+        menuButtons.push({ x: 144, y: 214, width: 912, height: 404, action: "equip" });
+      }
+      drawSelectionHint(canEquip ? "equip" : "");
       ctx.textAlign = "left";
     }
 
@@ -5697,105 +5960,116 @@
 
     function drawDifficultyScreen() {
       drawMenuBackdrop();
-      drawScreenTitle("SELECT DIFFICULTY", 130);
-      ctx.fillStyle = "#ffb89a";
-      ctx.font = "bold 20px Arial";
-      const loadout = selectedCoopMode ? selectedWeapons.map(weapon => WEAPONS[weapon].label).join("  +  ")
-        : WEAPONS[selectedWeapons[0]].label;
-      ctx.fillText(loadout, WIDTH / 2, 174);
+      drawScreenTitle("SELECT DIFFICULTY", 91);
+      const loadout = selectedCoopMode ? selectedWeapons : [selectedWeapons[0]];
+      ctx.fillStyle = UI_MUTED;
+      ctx.font = "bold 21px Arial";
+      ctx.fillText(loadout.map(weapon => WEAPONS[weapon].label).join("  +  "), WIDTH / 2, 148);
 
       menuButtons.length = 0;
       for (const [index, id] of DIFFICULTY_IDS.entries()) {
-        const { label, accent, description } = DIFFICULTIES[id];
-        const card = { x: 84 + index * 352, y: 205, width: 328, height: 355, action: id };
-        const selected = id === difficultySelection || (menuPointer && pointInRect(menuPointer, card));
-        const centerX = card.x + card.width / 2;
-        drawInterfacePanel(card.x, card.y, card.width, card.height, {
-          top: selected ? "#423027" : "#2b211b", bottom: "#191512",
-          border: selected ? accent : `${accent}8a`, engraved: true
-        });
-        const light = ctx.createRadialGradient(centerX, card.y + 123, 14, centerX, card.y + 123, 134);
-        light.addColorStop(0, `${accent}${selected ? "53" : "30"}`);
-        light.addColorStop(1, `${accent}00`);
-        ctx.fillStyle = light;
-        ctx.fillRect(centerX - 134, card.y + 4, 268, 253);
-        drawEngravedDiamond(ctx, centerX, card.y + 24, 5, selected ? accent : `${accent}90`);
-        drawDifficultySkull(centerX, card.y + 124, id, accent);
-
-        ctx.fillStyle = accent;
-        ctx.font = `bold 37px ${DISPLAY_FONT}`;
-        ctx.fillText(label.toUpperCase(), centerX, card.y + 248);
-        drawEngravedDivider(centerX, card.y + 263, 76, `${accent}80`);
-        ctx.fillStyle = UI_MUTED;
-        ctx.font = "23px Arial";
-        for (const [line, text] of description.split(" · ").entries()) {
-          ctx.fillText(text, centerX, card.y + 286 + line * 26);
-        }
+        const card = { x: 54 + index * 370, y: 180, width: 352, height: 444, action: id };
+        drawDifficultyCard(card, index);
         menuButtons.push(card);
       }
-
       if (mainMenuMessage) {
-        ctx.fillStyle = "#ffe078";
-        ctx.font = "22px Arial";
-        ctx.fillText(mainMenuMessage, WIDTH / 2, 611);
+        ctx.fillStyle = "#ffca94";
+        ctx.font = "20px Arial";
+        ctx.fillText(mainMenuMessage, WIDTH / 2, 646, WIDTH - 100);
       }
-      const back = drawMenuButton("BACK", WIDTH / 2 - 105, 650, 210, 54);
+      const back = drawMenuButton("BACK", WIDTH / 2 - 107, 661, 214, 60);
       menuButtons.push({ ...back, action: "back" });
-      const usingGamepad = gamepadInput.index !== null;
-      if (usingGamepad || !touchInput.matches) {
-        ctx.fillStyle = "#b8b5a7";
-        ctx.font = "21px Arial";
-        const hint = usingGamepad
-          ? `Left stick to choose  •  ${gamepadButtonLabel("confirm")} to start  •  ${gamepadButtonLabel("back")} to go back`
-          : "← → to choose   •   Enter to start   •   Escape to go back";
-        ctx.fillText(hint, WIDTH / 2, 752);
-      }
+      drawSelectionHint("start");
       ctx.textAlign = "left";
     }
 
     function settingsOptions() {
       const options = [
-        { action: "screenShake", label: "SCREEN SHAKE" },
-        { action: "particles", label: "PARTICLES" }
+        { action: "screenShake", label: "Screen Shake", detail: "Shake the arena on hits and heavy impacts." },
+        { action: "particles", label: "Particles", detail: "Show blood, sparks, and elemental particles." }
       ];
       if (touchInput.matches) {
         options.push(
-          { action: "attackJoystick", label: "ATTACK JOYSTICK" },
-          { action: "joystickMovement", label: "JOYSTICK MOVEMENT" },
-          { action: "joystickLayout", label: "JOYSTICK LAYOUT" }
+          { action: "attackJoystick", label: "Attack Joystick", detail: "Drag FIRE to aim. Turn off for auto-aim only." },
+          { action: "joystickMovement", label: "Joystick Movement", detail: "Let the sticks follow your thumbs while you move." },
+          { action: "joystickLayout", label: "Joystick Layout", detail: "Adjust position, size, and transparency." }
         );
       }
       options.push(
-        { action: "controllerLayout", label: "CONTROLLER LAYOUT" },
-        { action: "account", label: "ACCOUNT" },
+        { action: "controllerLayout", label: "Controller Layout", detail: "Remap controller buttons." },
+        { action: "account", label: "Account", detail: accountUser ? `Signed in as ${accountUser.name}` : "Sign in to sync solo runs and records." },
         { action: "back", label: "BACK" }
       );
       return options;
     }
 
+    function drawSettingSwitch(x, y, enabled) {
+      ctx.fillStyle = enabled ? "#eec78a" : "#bfafa2";
+      ctx.textAlign = "right";
+      ctx.font = "bold 17px Arial";
+      ctx.fillText(enabled ? "ON" : "OFF", x - 48, y);
+      ctx.fillStyle = enabled ? "#81542c" : "#191513";
+      ctx.strokeStyle = enabled ? "#edc184" : "#96806d";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(x - 31, y - 15, 62, 30, 15);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = enabled ? "#fff0ce" : "#9f9084";
+      ctx.beginPath();
+      ctx.arc(x + (enabled ? 16 : -16), y, 10, 0, FULL_CIRCLE);
+      ctx.fill();
+    }
+
     function drawSettingsScreen() {
       drawMenuBackdrop();
-      drawScreenTitle("SETTINGS", touchInput.matches ? 121 : 143);
-
+      drawScreenTitle("SETTINGS", 90);
       menuButtons.length = 0;
       const options = settingsOptions();
-      const hasTouchOptions = touchInput.matches;
-      const startY = hasTouchOptions ? 166 : 191;
-      const spacing = hasTouchOptions ? 66 : 80;
-      const height = hasTouchOptions ? 56 : 64;
-      settingsSelection = Math.min(settingsSelection, options.length - 1);
-      drawInterfacePanel(292, startY - 18, 616, spacing * (options.length - 1) + height + 36, {
-        top: "#231a16ed", bottom: "#191410ed", border: "#9a7954", engraved: true
+      const compact = touchInput.matches;
+      const rowHeight = compact ? 68 : 104;
+      const start = compact ? 151 : 178;
+      const rowCount = options.length - 1;
+      settingsSelection = Math.min(settingsSelection, rowCount);
+      drawInterfacePanel(206, start - 22, 788, rowHeight * rowCount + 44, {
+        top: "#281e19", bottom: "#16110f", border: "#b28a5a", engraved: true
       });
-      for (const [index, { action, label }] of options.entries()) {
-        const isToggle = typeof settings[action] === "boolean";
-        const detail = isToggle ? (settings[action] ? "ON" : "OFF") : action === "back" ? "" : "›";
-        menuButtons.push(drawMenuButton(label, 312, startY + index * spacing, 576, height, settingsSelection === index, { detail }));
+      for (const [index, { action, label, detail }] of options.entries()) {
+        const selected = settingsSelection === index;
+        if (action === "back") {
+          menuButtons.push(drawMenuButton(label, 493, 662, 214, 60, selected));
+          continue;
+        }
+        const y = start + index * rowHeight;
+        const middle = y + rowHeight / 2;
+        menuButtons.push({ x: 228, y, width: 744, height: rowHeight });
+        if (index > 0) {
+          ctx.fillStyle = "#92745063";
+          ctx.fillRect(254, y, 692, 1);
+        }
+        if (selected) {
+          traceMenuFrame(228, y + 1, 744, rowHeight - 2, 4);
+          ctx.fillStyle = "#83412da1";
+          ctx.fill();
+          drawEngravedDiamond(ctx, 248, middle, 7, "#f5ca89");
+        }
+        ctx.save();
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        drawWornTitle(label, 272, middle - 12, 476, compact ? 22 : 26);
+        ctx.font = compact ? "17px Arial" : "19px Arial";
+        ctx.fillStyle = selected ? "#f8e6d3" : UI_MUTED;
+        ctx.fillText(detail, 272, middle + 16, 510);
+        if (typeof settings[action] === "boolean") {
+          drawSettingSwitch(898, middle, settings[action]);
+        } else {
+          ctx.textAlign = "center";
+          ctx.font = "34px Arial";
+          ctx.fillStyle = "#eac792";
+          ctx.fillText("›", 915, middle);
+        }
+        ctx.restore();
       }
-      ctx.fillStyle = "#b8b5a7";
-      ctx.font = "19px Arial";
-      if (!hasTouchOptions) ctx.fillText("Particles control blood and all elemental effect visuals.", WIDTH / 2, 642);
-      ctx.fillText(gamepadInput.index !== null ? `${gamepadButtonLabel("back")} to return` : "Press Escape to return", WIDTH / 2, 710);
       ctx.textAlign = "left";
     }
 
@@ -6710,11 +6984,7 @@
         return;
       }
       const option = COOP_SETUP_OPTIONS.find(item => item.action === action);
-      if (!option) return;
-      if (connectedGamepads.length < option.controllers) {
-        mainMenuMessage = `Connect ${option.controllers === 1 ? "one controller" : "two controllers"} and press a button on each.`;
-        return;
-      }
+      if (!option || connectedGamepads.length < option.controllers) return;
       selectedCoopMode = action;
       mainMenuMessage = "";
       beginWeaponSelection();
@@ -6769,12 +7039,15 @@
       const now = performance.now();
       if (weaponSlide && now - weaponSlide.startedAt < WEAPON_SLIDE_TIME) return;
       const count = WEAPON_CAROUSEL_CARDS.length;
+      weaponSlide = { direction, previous: weaponSelection, startedAt: now };
       weaponSelection = (weaponSelection + direction + count) % count;
-      weaponSlide = { direction, startedAt: now };
     }
 
-    function activateWeaponSelection(action) {
-      if (action === "previous" || action === "next") {
+    function activateWeaponSelection(action, index) {
+      if (action === "preview") {
+        weaponSelection = index;
+        weaponSlide = null;
+      } else if (action === "previous" || action === "next") {
         moveWeaponSelection(action === "next" ? 1 : -1);
       } else if (action === "back") {
         if (weaponSelectionSlot === 1) showWeaponSelection(0);
@@ -6806,7 +7079,6 @@
           const option = COOP_SETUP_OPTIONS.find(item => item.action === selectedCoopMode);
           if (connectedGamepads.length < option.controllers) {
             setState("coopSetup");
-            mainMenuMessage = "Reconnect your controllers to start.";
             return;
           }
         } else if (accountUser && !accountProgress) {
@@ -7652,7 +7924,7 @@
         ctx.fillStyle = fillFade;
         ctx.strokeStyle = outlineFade;
 
-        const halfWidth = bow ? 6 : SHURIKEN_TIP_RADIUS;
+        const halfWidth = bow ? 6 * bowArrowWidthScale(owner) : SHURIKEN_TIP_RADIUS;
         const offsetX = -direction.y * halfWidth;
         const offsetY = direction.x * halfWidth;
         ctx.moveTo(owner.x - offsetX * 0.6, owner.y - offsetY * 0.6);
@@ -7751,17 +8023,24 @@
       arenaAttack.target = null;
     }
 
-    function getNearestZombiePosition(owner = player) {
+    function nearestHostileZombie(owner) {
       let nearest = null;
       let nearestDistance = Infinity;
       for (const zombie of zombies) {
-        if (!isHostileZombie(zombie)) continue;
-        const distance = Math.hypot(zombie.x - owner.x, zombie.y - owner.y);
+        if (!isHostileZombie(zombie) || zombie.health <= 0) continue;
+        const dx = zombie.x - owner.x;
+        const dy = zombie.y - owner.y;
+        const distance = dx * dx + dy * dy;
         if (distance < nearestDistance) {
           nearest = zombie;
           nearestDistance = distance;
         }
       }
+      return nearest;
+    }
+
+    function getNearestZombiePosition(owner = player) {
+      const nearest = nearestHostileZombie(owner);
       return nearest ? { x: nearest.x, y: nearest.y } : { x: owner.x + 1, y: owner.y };
     }
 
@@ -7787,7 +8066,7 @@
 
       if (state === "weaponSelect") {
         const button = menuButtons.find(item => pointInRect(point, item));
-        if (button) activateWeaponSelection(button.action);
+        if (button) activateWeaponSelection(button.action, button.index);
         return;
       }
 
@@ -7898,7 +8177,13 @@
             (upgradeRerollsRemaining > 0 && pointInRect(menuPointer, upgradeRerollButton));
         } else {
           const buttons = state === "paused" ? pauseButtons : menuButtons;
-          hovering = buttons.some(button => pointInRect(menuPointer, button));
+          const index = buttons.findIndex(button => pointInRect(menuPointer, button));
+          hovering = index >= 0;
+          if (hovering && state === "difficulty" && index < DIFFICULTY_IDS.length) {
+            difficultySelection = buttons[index].action;
+          }
+          if (hovering && state === "settings") settingsSelection = index;
+          if (hovering && state === "coopSetup") coopSetupSelection = index;
         }
         canvas.classList.toggle("is-hovering-control", hovering);
       }
@@ -8245,8 +8530,8 @@
       if (event.key === COOP_SAVED_RUN_KEY || event.key === null) coopCheckpoint = loadLocalCheckpoint(COOP_SAVED_RUN_KEY);
       if (event.key?.startsWith(WEAPON_UNLOCK_KEY)) weaponUnlocks.set(event.key, event.newValue);
       if (event.key === null) weaponUnlocks.clear();
-      if (event.key === null || WEAPON_IDS.some(weapon => coopHighScoreKey("normal", weapon) === event.key)) {
-        coopNormalBest = readCoopNormalBest();
+      if (event.key === null || event.key.startsWith(COOP_HIGH_SCORE_KEY)) {
+        coopBestScores = readCoopBestScores();
       }
       const uid = accountUser?.uid;
       for (const mode of SCORE_MODE_IDS) {

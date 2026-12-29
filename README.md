@@ -8,12 +8,20 @@ Open [the game on GitHub Pages](https://violimonade.github.io/ninja-game/) or op
 
 - **Shurican** throws stars across the arena. Its cards add projectile abilities such as piercing, more stars, and ricochets.
 - **Katana** swings in a wide, short arc and can hit every zombie inside it. Katana cards include Swing Speed, Range, Echo for a second slash, and Stunning to immobilize enemies and stop their attacks.
-- **Bow** charges while you hold the mouse button, **RT / R2**, or the touch **FIRE** button. Release to shoot. Holds of up to 0.75 seconds fire a quick shot, longer holds add damage and pierce, and a 2.25-second draw fires at full strength. Supercharge extends the draw to 3 seconds and doubles full-draw Pierce. Split sends half-damage arrows forward in a cone when an arrow hits.
+- **Bow** charges while you hold the mouse button, **RT / R2**, or the touch **FIRE** button. Release to shoot. Holds of up to 0.75 seconds fire a quick shot, longer holds add damage and pierce, and a 2.25-second draw fires at full strength. Supercharge extends the draw to 3 seconds and doubles full-draw Pierce. Split sends half-damage arrows forward in a cone when an arrow hits. Each rare Bigger Arrows pick adds 25% of base width to the arrows, their hitboxes, and the aiming guide.
 - **Saber** dashes through enemies, using Pierce to limit how many it hits. The ninja is invincible during the dash. Marking increases damage from all sources to marked enemies, and X-factor adds a cross-shaped slash. Barrier deals your full damage on entry and half your damage every half-second an enemy stays in range.
-- **Bomb** throws a projectile that detonates on landing and knocks enemies away from the player who threw it. Aim at the floor with the pointer or vary stick deflection to set the distance. Bigger Bombs trades some throw speed for larger shells and 5% more bomb damage per pick. Jump adds progressively lower bounces before detonation. Fragments adds shrapnel, and Clusters replaces it with small bombs that land close to the main blast.
+- **Bomb** throws a projectile that detonates on landing and knocks enemies away from the player who threw it. Aim at the floor with the pointer or vary stick deflection to set the distance. Bigger Bombs trades some throw speed for larger shells and 5% more bomb damage per pick. Jump adds slow, progressively lower bounces, with a blast on every landing. Fragments adds shrapnel, and Clusters replaces it with small bombs that land close to the main blast.
 - **Shield** thrusts forward in a short, rectangular bash while you move. The bash hits every enemy in its path, and Shield attacks deal 4× damage to the Zombie Boss. Bursting fans extra bashes to either side. Bigger Shield adds 5% bash damage and 12 px of width per pick while reducing bash speed. Mythic Shockwave adds a 5% chance per pick to launch a wave from the bash tip that deals 1.5× base damage and knocks enemies back.
 
-Shurican is available from the start. Score **150 on Normal** to unlock Katana, **1,000** to unlock Saber, and **3,000** to unlock Shield. These milestones count scores from any weapon, including local co-op team scores. Bow and Bomb are unlocked from battles by picking up gray weapon chests. Unlocks earned through play are saved for the active profile in the current browser. Existing Normal records also count toward the score unlocks.
+Shurican is available from the start. Reach any one of these scores to unlock the corresponding weapon. Existing records count from any weapon, including local co-op team scores.
+
+| Weapon | Easy | Normal | Hard |
+| --- | ---: | ---: | ---: |
+| Katana | 300 | 150 | 75 |
+| Saber | 2,000 | 1,000 | 500 |
+| Shield | 6,000 | 3,000 | 1,500 |
+
+Bow and Bomb are unlocked from battles by picking up gray weapon chests. Unlocks earned through play are saved for the active profile in the current browser.
 
 - **Easy** starts with six zombies and half enemy strength scaling. Regular spawns start at 0.75 per second.
 - **Normal** starts with eight zombies and uses standard scaling.
